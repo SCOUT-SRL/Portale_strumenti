@@ -1,0 +1,88 @@
+"""Batteria di test del Portale strumenti.
+    pytest                 # test veloci con dati finti (sempre)
+    pytest --db            # anche le letture vere dal gestionale, in sola lettura (quando si toccano le query)
+"""
+
+import io
+import sys
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+BASE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE))
+
+
+def pytest_addoption(parser):
+    parser.addoption("--db", action="store_true", help="esegue anche i test sul gestionale vero (sola lettura)")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--db"):
+        return
+    salta = pytest.mark.skip(reason="serve --db")
+    for it in items:
+        if "db" in it.keywords:
+            it.add_marker(salta)
+
+
+def foto_finta(cartella: Path, nome: str, w=400, h=600, colore=(200, 30, 30)) -> str:
+    from PIL import Image
+    p = cartella / nome
+    Image.new("RGB", (w, h), colore).save(p, "JPEG")
+    return str(p)
+
+
+class FonteFinta:
+    """Stesse risposte della FonteGestionale, da dizionari. Registra le chiamate."""
+
+    def __init__(self, articoli=None, foto=None, modelli=None):
+        self.articoli = articoli or {}      # ModelloVariante -> dict campi (come la funzione: nomi con spazi)
+        self.foto = foto or {}              # ModelloVariante -> percorso
+        self.modelli = modelli or {}        # codice -> [(percorso, fonte)]
+        self.chiamate = []
+
+    def dati_articoli(self, codici, per_modello_variante):
+        self.chiamate.append(("dati", list(codici), per_modello_variante))
+        out = {}
+        for mv, campi in self.articoli.items():
+            k = (campi["Modello"] + campi["Variante"]) if per_modello_variante else mv
+            if k in codici:
+                out[k] = {n.upper().replace(" ", ""): v for n, v in campi.items()}
+        return out
+
+    def foto_varianti(self, codici):
+        self.chiamate.append(("foto", list(codici)))
+        return {k: v for k, v in self.foto.items() if k in codici and "," not in k}
+
+    def foto_modelli(self, codici):
+        self.chiamate.append(("modelli", list(codici)))
+        return {k: v for k, v in self.modelli.items() if k in codici}
+
+
+def articolo(modello, variante, **campi):
+    base = {"ModelloVariante": modello + variante, "Modello Variante": modello + variante, "Modello": modello,
+            "Variante": variante, "Brand": "BRAND " + modello, "Colore": "COLORE " + variante, "Stagione": "26PE",
+            "ACQUISTOLORDO": 10.5, "VENDITA": 29.9}
+    base.update(campi)
+    return base
+
+
+def xlsx(righe, titolo_righe=0, larghezze=None, nome_foglio="Foglio1", altri_fogli=()) -> bytes:
+    """File Excel: `titolo_righe` righe di titolo sopra, poi le righe date (la prima è l'intestazione)."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = nome_foglio
+    for i in range(titolo_righe):
+        ws.cell(i + 1, 1, f"Titolo {i + 1}")
+    for r, riga in enumerate(righe, start=titolo_righe + 1):
+        for c, v in enumerate(riga, start=1):
+            ws.cell(r, c, v)
+    for lettera, w in (larghezze or {}).items():
+        ws.column_dimensions[lettera].width = w
+    for nome in altri_fogli:
+        wb.create_sheet(nome)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

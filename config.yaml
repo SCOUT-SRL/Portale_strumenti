@@ -1,0 +1,36 @@
+# =====================================================================
+#  Portale strumenti - configurazione
+# =====================================================================
+#  Nessuna password qui: le credenziali di sola lettura del gestionale
+#  stanno in shared/secrets.yaml (escluso dal repository).
+# =====================================================================
+
+web:
+  host: 0.0.0.0        # sul PC di sviluppo: main.py --host 127.0.0.1
+  port: 8123           # range Varie 8101-8140, vedi CLAUDE.md di Varie
+  threads: 8
+  max_mb: 50           # dimensione massima dei file caricati
+
+dati: data             # registro d'uso, chiave delle sessioni, file in lavorazione (4 ore)
+
+accesso:
+  dominio: SCOUT
+  amministratori: [gvalente]     # vedono tutti gli strumenti e il registro d'uso
+
+# Reparti: sezioni della pagina iniziale. Chi è in uno dei gruppi AD del reparto vede gli strumenti
+# del reparto. I gruppi li crea l'IT in AD: contano i membri diretti (gruppi annidati non letti).
+reparti:
+  - {id: prodotto,        nome: Prodotto,                     gruppi: [Portale_Prodotto]}
+  - {id: ordini_marca,    nome: Ordini marca,                 gruppi: [Portale_Ordini_marca]}
+  - {id: distribuzione,   nome: Distribuzione e spostamenti,  gruppi: [Portale_Distribuzione]}
+  - {id: visual,          nome: Visual e negozi,              gruppi: [Portale_Visual]}
+  - {id: logistica,       nome: Logistica,                    gruppi: [Portale_Logistica]}
+  - {id: b2b,             nome: B2B,                          gruppi: [Portale_B2B]}
+  - {id: amministrazione, nome: Amministrazione e e-commerce, gruppi: [Portale_Amministrazione]}
+
+# Strumenti: reparti in cui compaiono, più eventuali gruppi o utenti abilitati solo a quello strumento.
+strumenti:
+  info_articoli_foto:
+    reparti: [prodotto, ordini_marca]
+    gruppi: []
+    utenti: []

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titolo %}Portale strumenti{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="barra">
+    <a class="marchio" href="{{ url_for('home') }}">Portale strumenti</a>
+    <nav>
+      {% if amministratore %}<a href="{{ url_for('registro') }}">Registro d'uso</a>{% endif %}
+      {% if utente %}<span class="utente">{{ utente }}</span>{% endif %}
+    </nav>
+  </header>
+  <main>
+    {% block contenuto %}{% endblock %}
+  </main>
+  <footer>Portale strumenti {{ versione }}</footer>
+</body>
+</html>

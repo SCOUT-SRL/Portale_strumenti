@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block titolo %}Info articoli e foto{% endblock %}
+{% block contenuto %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › Info articoli e foto</p>
+<h1>Info articoli e foto</h1>
+
+{% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+
+{% if fase == 'carica' %}
+<div class="riquadro">
+  <p>Carica un file Excel con un elenco di articoli. Lo strumento:</p>
+  <ul>
+    <li>trova la riga d'intestazione con <b>MODELLO</b> e <b>VARIANTE</b>, oppure <b>MODELLOVARIANTE</b>, oppure solo <b>MODELLO</b>;</li>
+    <li>compila le colonne che si chiamano come i campi dell'anagrafica (Brand, Gruppo, Settore, Stagione, Descrizione, Colore, Tessuto, TabTaglia, Acquistolordo, Vendita…);</li>
+    <li>se c'è una colonna <b>FOTO</b> ci mette le foto; se non c'è, può metterle sotto ogni variante.</li>
+  </ul>
+  <form method="post" action="{{ url_for('info_articoli_foto.analizza') }}" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx,.xlsm,.xls" required>
+    <button type="submit">Carica</button>
+  </form>
+  <p class="nota">File .xlsx, .xlsm o .xls (i .xls si scaricano come .xlsx). Il file originale non viene modificato: si scarica quello elaborato.</p>
+</div>
+
+{% elif fase == 'anteprima' %}
+<div class="riquadro">
+  <h2>{{ file }}</h2>
+  {% if a.fogli|length > 1 %}
+  <form method="get" action="{{ url_for('info_articoli_foto.anteprima', token=token) }}" class="in-linea">
+    <label>Foglio
+      <select name="foglio" onchange="this.form.submit()">
+        {% for f in a.fogli %}<option {{ 'selected' if f == a.foglio }}>{{ f }}</option>{% endfor %}
+      </select>
+    </label>
+  </form>
+  {% endif %}
+  <table class="dati">
+    <tr><th>Foglio</th><td>{{ a.foglio }}</td></tr>
+    <tr><th>Riga d'intestazione</th><td>{{ a.riga_intestazione }}</td></tr>
+    <tr><th>Codice letto da</th><td>{% if a.modo == 'modello+variante' %}MODELLO + VARIANTE{% elif a.modo == 'modellovariante' %}MODELLOVARIANTE{% elif a.modo == 'modello' %}MODELLO (codici trattati come ModelloVariante o Modello){% else %}colonna A{% endif %}</td></tr>
+    <tr><th>Righe</th><td>{{ a.righe }} (dalla {{ a.prima_riga }} alla {{ a.ultima_riga }})</td></tr>
+    <tr><th>Codici diversi</th><td>{{ a.codici|length }}</td></tr>
+    <tr><th>Colonne da compilare</th><td>{{ a.colonne_da_compilare|join(', ') if a.colonne_da_compilare else 'nessuna' }}</td></tr>
+  </table>
+  {% for av in a.avvisi %}<div class="avviso">{{ av }}</div>{% endfor %}
+
+  {% if a.codici %}
+  <form method="post" action="{{ url_for('info_articoli_foto.elabora', token=token) }}">
+    <input type="hidden" name="foglio" value="{{ a.foglio }}">
+    {% if a.colonna_foto %}
+      <p>Le foto andranno nella colonna <b>FOTO</b> (righe alte 100 punti).</p>
+    {% else %}
+      <p>Il foglio non ha la colonna FOTO. Vuoi aggiungere le foto sotto le varianti?</p>
+      {% if a.modo != 'colonna A' %}
+      <label class="scelta"><input type="radio" name="foto" value="no" checked> No, solo i dati dell'anagrafica</label>
+      {% endif %}
+      <label class="scelta"><input type="radio" name="foto" value="sotto" {{ 'checked' if a.modo == 'colonna A' }}>
+        Sì, sotto ogni blocco di righe dello stesso codice (vengono lasciate almeno 8 righe vuote fra un blocco e l'altro)</label>
+    {% endif %}
+    <button type="submit">Elabora</button>
+    <a href="{{ url_for('info_articoli_foto.pagina') }}">Carica un altro file</a>
+  </form>
+  {% endif %}
+</div>
+
+{% elif fase == 'fatto' %}
+<div class="riquadro">
+  <h2>Fatto: {{ file }}</h2>
+  <p><a class="bottone" href="{{ url_for('info_articoli_foto.scarica', token=token) }}">Scarica il file elaborato</a></p>
+  <table class="dati">
+    <tr><th>Righe</th><td>{{ rp.righe }}</td></tr>
+    <tr><th>Codici diversi</th><td>{{ rp.codici }}, trovati in anagrafica {{ rp.codici_trovati }}</td></tr>
+    <tr><th>Colonne compilate</th><td>{{ rp.colonne_compilate|join(', ') if rp.colonne_compilate else 'nessuna' }}</td></tr>
+    {% if rp.modo_foto %}
+    <tr><th>Foto inserite</th><td>{{ rp.foto_inserite }}{% if rp.modo_foto == 'sotto' %} (sotto i blocchi; righe vuote aggiunte: {{ rp.righe_vuote_inserite }}){% endif %}</td></tr>
+    {% endif %}
+    {% if rp.codici_come_modello %}
+    <tr><th>Codici trattati come Modello</th><td>{{ rp.codici_come_modello }}: con la foto del Modello {{ rp.con_foto_modello }}, con la foto della prima variante {{ rp.con_foto_prima_variante }}</td></tr>
+    {% endif %}
+  </table>
+  {% if rp.senza_foto %}
+  <details open><summary>Codici senza foto: {{ rp.senza_foto|length }}</summary><p class="codici">{{ rp.senza_foto|join(', ') }}</p></details>
+  {% endif %}
+  {% if rp.non_trovati %}
+  <details><summary>Codici non trovati in anagrafica: {{ rp.non_trovati|length }}</summary><p class="codici">{{ rp.non_trovati|join(', ') }}</p></details>
+  {% endif %}
+  <p class="nota">Il file resta scaricabile per 4 ore. <a href="{{ url_for('info_articoli_foto.pagina') }}">Elabora un altro file</a></p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block contenuto %}
+<h1>Strumenti</h1>
+{% if not reparti %}
+  <p class="nota">Nessuno strumento abilitato per il tuo utente. Per l'abilitazione rivolgersi all'IT.</p>
+{% endif %}
+{% for reparto, strumenti in reparti %}
+<section class="reparto">
+  <h2>{{ reparto }}</h2>
+  <div class="schede">
+    {% for s in strumenti %}
+    <a class="scheda" href="{{ url_for(s.endpoint) }}">
+      <strong>{{ s.nome }}</strong>
+      <span>{{ s.descrizione }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

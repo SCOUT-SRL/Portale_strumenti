@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block contenuto %}
+<h1>Registro d'uso</h1>
+<p class="nota">Ultimi 200 utilizzi. I tuoi gruppi AD letti all'accesso: {{ (gruppi or [])|join(', ') }}</p>
+<table class="tabella">
+  <thead><tr><th>Quando</th><th>Utente</th><th>Strumento</th><th>File</th><th>Esito</th><th>Dettaglio</th><th>Secondi</th></tr></thead>
+  <tbody>
+  {% for r in righe %}
+    <tr class="{{ 'errore' if r.esito != 'ok' }}">
+      <td>{{ r.quando.replace('T', ' ') }}</td><td>{{ r.login }}</td><td>{{ r.strumento }}</td><td>{{ r.file }}</td>
+      <td>{{ r.esito }}</td><td>{{ r.dettaglio }}</td><td class="num">{{ '%.1f'|format(r.secondi or 0) }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7">Nessun utilizzo registrato.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

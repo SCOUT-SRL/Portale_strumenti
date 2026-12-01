@@ -1,0 +1,28 @@
+# =====================================================================
+#  .gitignore - Portale strumenti
+# =====================================================================
+# Nessuna password e nessun dato di produzione nel repository. La storia
+# di git non si ripulisce: un segreto committato e' compromesso.
+# =====================================================================
+
+# --- segreti ---
+secrets.yaml
+**/secrets.yaml
+shared/.backups/
+*credential*.xml
+
+# --- dati e log (registro d'uso, sessioni, file caricati dagli utenti) ---
+data/
+log/
+*.sqlite
+*.sqlite-journal
+*.db
+
+# --- ambiente e cache ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- pacchetti per l'installazione offline (si rigenerano, vedi README) ---
+deploy/wheels/

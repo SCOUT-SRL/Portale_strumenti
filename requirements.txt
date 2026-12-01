@@ -1,0 +1,8 @@
+flask>=3.1
+waitress>=3.0
+pyspnego>=0.12
+pyodbc>=5.0
+ruamel.yaml>=0.18
+pillow>=11.0
+openpyxl>=3.1
+xlrd>=2.0

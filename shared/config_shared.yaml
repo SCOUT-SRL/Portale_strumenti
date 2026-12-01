@@ -1,0 +1,414 @@
+# =====================================================================
+# CONFIGURAZIONE CONDIVISA — Progetti Varie/
+# =====================================================================
+# Questo file contiene i parametri di BUSINESS comuni a tutti i progetti
+# (Ottimizzazione_magazzino, Ritmo, Report_ritmo_test, Arrivi_previsti,
+# Liste_di_prelievo_residue, ed eventuali futuri progetti).
+#
+# Dati di business come: connessione DB, causali, brand propri, esclusioni,
+# stagioni, negozi speciali, capienza espositiva, ore/addetto.
+#
+# I parametri specifici di ogni progetto (soglie KPI, porte Flask,
+# credenziali admin, logging) stanno invece in <progetto>/config.yaml.
+#
+# MODIFICA di questo file impatta TUTTI i progetti. Usare con attenzione.
+# =====================================================================
+
+
+# --- CONNESSIONE DATABASE -------------------------------------------
+# Il blocco `database:` NON sta piu' qui: e' stato spostato in
+# `shared/secrets.yaml`, che non viene versionato.
+#
+# Il merge di config_loader.py resta invariato per chi legge: la sezione
+# `database` arriva nel dizionario finale esattamente come prima, quindi
+# nessun progetto va modificato per questo.
+#
+# Per configurare una macchina nuova: copiare `secrets.example.yaml` in
+# `secrets.yaml` e compilarlo. Se manca, i tool si fermano all'avvio con
+# un messaggio che spiega cosa fare.
+#
+# Promemoria sui due database usati:
+#   - data_db (at98db): tabelle base del gestionale (FATTI, Negozi,
+#     Articoli, Modelli, Causali, Clienti, Fornitori, Testate, Movimenti,
+#     Stagioni, ecc.)
+#   - views_db (Viste_di_servizio): viste aggregate precalcolate
+#     (Ottimizzazione_magazzino, Esistenza_per_magazzino_articolo_taglia,
+#     Ritmo_movimenti, Disponibilita_per_taglia, fn_ArriviPrevisti_*).
+# La connessione ODBC punta a `connection_db` (di default Viste_di_servizio),
+# ma le query qualificano esplicitamente il database sorgente con prefisso
+# "at98db.dbo.<tabella>" per le tabelle base.
+
+
+# --- NEGOZI SPECIALI -------------------------------------------------
+# Negozi con trattamento particolare nelle query. Ogni ruolo determina
+# un comportamento specifico nell'app:
+#   - warehouse    : magazzino centrale (escluso analisi retail, fonte replenishment)
+#   - ecommerce    : canale vendite online
+#   - outlet       : spaccio outlet (tracciato separatamente)
+#   - affiliati    : ordini affiliati (non vendita retail)
+#   - escluso      : circuito parallelo (capi fallati, test)
+#   - (custom)     : qualsiasi altra stringa per futuri ruoli
+# Vedi docs/knowledge/03_SCHEMA_NEGOZI.md per la mappa completa.
+negozi_speciali:
+- descrizione: >
+    Magazzino centrale del gruppo (Canale 0). Doppio ruolo:
+    1. Deposito di rifornimento dei negozi della rete (replenishment).
+    2. Punto di vendita wholesale verso i franchising (a prezzo di costo, margine ~0%).
+    Da non includere nelle statistiche di vendita retail.
+  nome: CENTERGROSS
+  ruolo: warehouse
+  store_id: 1
+- descrizione: >
+    Canale vendite online (NE_ID_CANALE=10). La giacenza esposta sul gestionale e'
+    FITTIZIA: l'e-commerce non ha un magazzino fisico. La disponibilita' reale per
+    la vendita online si calcola con la formula:
+
+      disp_ecommerce = SUM(giacenza_negozio_i  for i in composizione_negozi)
+                     + MAX(0, giacenza_centergross - SUM(backorder_negozi_centergross))
+
+    Note importanti:
+    1. Il contributo del Centergross e' SOMMATO solo se positivo: se l'esistenza
+       Centergross meno la somma dei backorder e' negativa, il suo apporto vale 0
+       (non si SOTTRAE alla somma dei negozi fisici). Usare MAX(0, ...) o
+       GREATEST(0, ...) a seconda del dialetto SQL.
+    2. Quando si mostra la giacenza dell'e-commerce in dashboard, evidenziare
+       sempre che e' fittizia.
+    3. NON sommare la giacenza dell'e-commerce con quella degli altri negozi
+       nelle aggregate (double counting: i pezzi sono gia' contati nei negozi
+       fisici di composizione e nel Centergross).
+  nome: E-COMMERCE
+  ruolo: ecommerce
+  store_id: 921336451
+  giacenza_virtuale: true
+  composizione_negozi: [5, 90000034, 29, 94, 75, 90000019]   # BOLOGNA(Unic), BOLOGNA2, MILANO, ROMA, TORINO, PARMA2
+  composizione_warehouse: 1   # disponibilita' Centergross al netto dei backorder
+  composizione_warehouse_clamp_zero: true   # se (esistenza CG - backorder) < 0, contributo = 0
+- descrizione: >
+    Outlet di Castelguelfo (Bologna) di GARMEN SRL, in CONTO VENDITA (merce
+    trasferita e fatturata solo dopo la vendita). CHIUSO il 03/08/2026,
+    giacenza core azzerata. Sostituito da CASTELGUELFO2 (90000070), che pero'
+    e' un negozio a se': ragione sociale (SCOUT SRL) e modello (diretto)
+    diversi. NON sommare i due store_id.
+    Esclusione gestita da NE_VISIBILE nel gestionale, non da liste locali.
+  nome: CASTELGUELFO
+  ruolo: outlet
+  store_id: 70000008
+  chiuso_dal: 2026-08-03
+- descrizione: Outlet di Castelguelfo (Bologna) di SCOUT SRL, negozio diretto. Aperto il 03/08/2026.
+  nome: CASTELGUELFO2
+  ruolo: outlet
+  store_id: 90000070
+- descrizione: Outlet di Cadriano (Bologna).
+  nome: CADRIANO
+  ruolo: outlet
+  store_id: 90000069
+- descrizione: >
+    Outlet di Milano (MILANO2) di GARMEN SRL, in conto vendita.
+    CHIUSO il 02/02/2026, giacenza core azzerata.
+    Esclusione gestita da NE_VISIBILE nel gestionale, non da liste locali.
+  nome: MILANO2 (outlet)
+  ruolo: outlet
+  store_id: 90000029
+  chiuso_dal: 2026-02-02
+
+# --- NEGOZI DI SERVIZIO (tutti su NE_ID_CANALE = 0) -----------------
+# Negozi non di vendita: conto deposito/lavoro/visione, articoli fallati,
+# ordini affiliati, campionario. DEVONO essere esclusi da tutte le analisi
+# (replenishment, rebalancing, taglie rotte, KPI vendita, KPI inventario).
+# Lista fornita 2026-05-04: (57, 58, 59, 60, 71, 70000007, 90000047, 90000060).
+- descrizione: Conto deposito (canale 0).
+  nome: C/DEPOSITO
+  ruolo: servizio
+  store_id: 57
+  escludi_da_analisi: true
+- descrizione: Conto vendita RC (canale 0).
+  nome: C/VENDITA RC
+  ruolo: servizio
+  store_id: 58
+  escludi_da_analisi: true
+- descrizione: Conto lavoro (canale 0).
+  nome: C/LAVORO
+  ruolo: servizio
+  store_id: 59
+  escludi_da_analisi: true
+- descrizione: Conto visione (canale 0).
+  nome: C/VISIONE
+  ruolo: servizio
+  store_id: 60
+  escludi_da_analisi: true
+- descrizione: Conto visione da fornitore (canale 0).
+  nome: C/VISIONE DA FORNITORE
+  ruolo: servizio
+  store_id: 71
+  escludi_da_analisi: true
+- descrizione: Campionario (canale 0).
+  nome: CAMPIONARIO
+  ruolo: servizio
+  store_id: 70000007
+  escludi_da_analisi: true
+- descrizione: >
+    Negozio di servizio: circuito parallelo di articoli fallati/danneggiati,
+    non rappresenta vendita reale.
+  nome: CAPI FALLATI
+  ruolo: servizio
+  store_id: 90000047
+  escludi_da_analisi: true
+- descrizione: Ordini ingrosso affiliati, non vendita retail.
+  nome: ORDINI AFFILIATI
+  ruolo: servizio
+  store_id: 90000060
+  escludi_da_analisi: true
+
+# --- NEGOZI "ALTRO" (chiusi, test, residui) ------------------------
+# Negozi non utilizzati operativamente: chiusi, test, conti lavoro
+# di altre aziende, slot tecnici (xVisione, xLavorazione, ecc.).
+# Da escludere da TUTTE le analisi al pari dei "servizio".
+# In futuro, se servisse riattivarne uno, modificare questo file
+# (ruolo: altro -> servizio/retail/altro) o usare la dashboard /admin.
+- descrizione: Slot tecnico per merce distribuita ai clienti.
+  nome: Distribuito per Clienti
+  ruolo: altro
+  store_id: -9999
+  escludi_da_analisi: true
+- descrizione: Negozio chiuso. Merce ancora fisicamente presente, ma da non considerare.
+  nome: FANO
+  ruolo: altro
+  store_id: 35
+  escludi_da_analisi: true
+- descrizione: Conto lavoro presso Lindbergh (canale 0). Non operativo nelle analisi.
+  nome: C/LAVORO LINDBERGH
+  ruolo: altro
+  store_id: 101
+  escludi_da_analisi: true
+- descrizione: Conto lavoro presso altre aziende (canale 0). Non operativo nelle analisi.
+  nome: C/LAVORO ALTRE AZIENDE
+  ruolo: altro
+  store_id: 102
+  escludi_da_analisi: true
+- descrizione: Negozio di test e-commerce.
+  nome: ZTEST_ECOMMERCE
+  ruolo: altro
+  store_id: 9999
+  escludi_da_analisi: true
+- descrizione: MODENA2 — non utilizzato (residuo storico).
+  nome: MODENA2 (chiuso)
+  ruolo: altro
+  store_id: 90000021
+  escludi_da_analisi: true
+- descrizione: Negozio di test sito Magento.
+  nome: zTEST SITO MAGENTO
+  ruolo: altro
+  store_id: 90000031
+  escludi_da_analisi: true
+- descrizione: Negozio chiuso. Merce ancora fisicamente presente, ma da non considerare.
+  nome: CAGLIARI2
+  ruolo: altro
+  store_id: 90000037
+  escludi_da_analisi: true
+- descrizione: Slot vuoto (anagrafica senza nome).
+  nome: (vuoto 90000058)
+  ruolo: altro
+  store_id: 90000058
+  escludi_da_analisi: true
+- descrizione: Slot vuoto (anagrafica senza nome).
+  nome: (vuoto 90000064)
+  ruolo: altro
+  store_id: 90000064
+  escludi_da_analisi: true
+- descrizione: Slot vuoto (anagrafica senza nome).
+  nome: (vuoto 90000068)
+  ruolo: altro
+  store_id: 90000068
+  escludi_da_analisi: true
+- descrizione: Placeholder anagrafica.
+  nome: Negozio (placeholder)
+  ruolo: altro
+  store_id: 921336446
+  escludi_da_analisi: true
+- descrizione: Slot tecnico per articoli in visione clienti.
+  nome: xVisione a Clienti
+  ruolo: altro
+  store_id: 921336447
+  escludi_da_analisi: true
+- descrizione: Slot tecnico per lavorazioni interne.
+  nome: xLavorazione
+  ruolo: altro
+  store_id: 921336448
+  escludi_da_analisi: true
+- descrizione: Slot tecnico per resi difettosi.
+  nome: xResi Difettosi
+  ruolo: altro
+  store_id: 921336449
+  escludi_da_analisi: true
+- descrizione: Slot tecnico per articoli appartati per clienti.
+  nome: xAppartati Per Clienti
+  ruolo: altro
+  store_id: 921336450
+  escludi_da_analisi: true
+- descrizione: Slot tecnico per sartoria interna.
+  nome: xSartoria
+  ruolo: altro
+  store_id: 921336452
+  escludi_da_analisi: true
+
+# Lista esplicita degli store_id "servizio" da escludere dalle analisi.
+# Mantenuta sincronizzata con i negozi_speciali aventi ruolo=servizio
+# e escludi_da_analisi=true.
+negozi_servizio_da_escludere: [57, 58, 59, 60, 71, 70000007, 90000047, 90000060]
+
+# Lista esplicita degli store_id "altro" (test, slot tecnici, residui) da
+# escludere dalle analisi. Mantenuta sincronizzata con i negozi_speciali
+# aventi ruolo=altro.
+#
+# ATTENZIONE — i negozi CHIUSI non si gestiscono qui: l'apertura/chiusura di
+# un punto vendita e' un dato del gestionale, esposto da `Negozi.NE_VISIBILE`
+# (0 = chiuso). Filtrare con `AND N.NE_VISIBILE = 1` e non replicare la
+# situazione in liste hardcoded, che si disallineano. Se un negozio chiuso
+# risulta ancora visibile, va sistemato nel gestionale, non qui.
+negozi_altro_da_escludere: [-9999, 35, 101, 102, 9999, 90000021, 90000031, 90000037, 90000058, 90000064, 90000068, 921336446, 921336447, 921336448, 921336449, 921336450, 921336452]
+causali:
+
+  vendita:
+    descrizione: >
+      Movimenti considerati vendita. Usati per calcolare Qty_Venduta, Fatturato, scontrini (FATTI_VEC), ultima vendita, sell-through. La causale 45 e' un reso: non e' inclusa in "Qty_Netta" ma e' tracciata separatamente.
+    ids: [30, 53, 45, 10, 34]
+    dettaglio:
+      '10': Vendita
+      '30': Nota di Credito Ingrosso
+      '34': Vendita GruppoScout
+      '45': Reso da Cliente GruppoScout
+      '53': Nota di Variazione Emessa
+  vendita_pura:
+    ids: [30, 53, 10, 34]
+    dettaglio:
+      '10': Vendita
+      '30': Nota di Credito Ingrosso
+      '34': Vendita GruppoScout
+      '53': Nota di Variazione Emessa
+  interne_centergross:
+    descrizione: >
+      Trasferimenti tra Centergross e negozi. Quando le query includono il Centergross (NE_ID=1), queste vanno escluse per non contarle come vendita reale. Filtro applicato: AND NOT (F.TE_ID_NEGOZI = 1 AND F.TE_ID_CAUSALI IN (34,35))
+    ids: [34, 35]
+    dettaglio:
+      '34': Vendita GruppoScout
+      '35': Acquisto GruppoScout
+  reso:
+    descrizione: "Reso da cliente — non vendita netta, ma traccia return rate"
+    ids: [45]
+    dettaglio:
+      '45': Reso da Cliente GruppoScout
+  carico:
+    descrizione: >
+      Movimenti che incrementano l'acquisito (Qty_Caricato). ESI_Q e' positivo per queste causali.
+    ids: [8, 3, 35, 12, -12]
+    dettaglio:
+      '-12': Trasferimento Entrata
+      '12': Entrata da negozio
+      '3': Acquisto da Ordine
+      '35': Acquisto GruppoScout
+      '8': Acquisto
+  minor_carico:
+    descrizione: >
+      Movimenti che riducono l'acquisito. ESI_Q negativo.
+    ids: [13, 4, 44, -13]
+    dettaglio:
+      '-13': Trasferimento Uscita
+      '13': Uscita verso negozio
+      '4': Reso a fornitore
+      '44': Reso a Fornitore GruppoScout
+  escluse_da_stock:
+    descrizione: >
+      Causali che NON contribuiscono al calcolo della giacenza. Sono ordini, etichette, inventari, prelievi, impegni, ecc. Usate in: WHERE TE_ID_CAUSALI NOT IN (...) per il calcolo Stock_On_Hand.
+    ids: [9, 48, 19, 39, 1995397024, -44, 15, 61, 78, 101, 147, 178]
+    dettaglio:
+      '-44': Controllo Movimento
+      '101': Documento Generico
+      '147': Lista di Prelievo Residua
+      '15': Impegno
+      '178': Etichette Monotaglia
+      '19': Etichette
+      '1995397024': Inventario
+      '39': Etichette Postazione
+      '48': Prelievo
+      '61': Collo
+      '78': Riassortimenti
+      '9': Ordine
+  escluse_enn:
+    descrizione: "Causali escluse dal calcolo della quantita' ENN_Q"
+    ids: [34, 45, 92]
+    dettaglio:
+      '34': Vendita GruppoScout
+      '45': Reso da Cliente GruppoScout
+      '92': (descrizione non disponibile nel DB)
+  escluse_arrivi:
+    descrizione: "Causali escluse negli Arrivi Previsti (FATTI_ORD_CON)"
+    ids: [34, 45, 92, 46]
+    dettaglio:
+      '34': Vendita GruppoScout
+      '45': Reso da Cliente GruppoScout
+      '46': Backorder
+      '92': (descrizione non disponibile nel DB)
+  contapersone:
+    descrizione: "Causale per i dati del people counter (tabella Movimenti)"
+    ids: [73]
+    dettaglio:
+      '73': WalkIn
+# Brand di PRODUZIONE INTERNA (propri) — TI_DES esatti verificati sul gestionale
+# (2026-07-09, fonte utente). Usare SEMPRE match esatto TI_DES IN (...), MAI LIKE:
+# esistono omonimi di terzi commercializzati (TOPO DESIGNS, INVICTA, GINGA, MOJIPOWER).
+# Questi brand hanno ~0% EAN pubblico (nessun range GS1 acquistato per la produzione interna).
+brand_propri:
+- SCOUT
+- UNIC
+- GREEN COVE
+- MAC DUFF
+- STUDENT
+- SCOUT LOONEY TUNES
+- SCOUT PEANUTS
+- SCOUT DISNEY
+- SCOUT RECYCLED
+- SCOUT GINGA
+- SCOUT INVICTA
+- SCOUT MOJI
+- SCOUT TOPO DESIGNS
+- SCOUT PAUL FRANK
+- SCOUT HELLO KITTY
+- SCOUT ARKIVIO
+- SCOUT 24 BOTTLES
+- SCOUT RIZZOLI
+esclusioni_core:
+  gruppo_super:                # confronto: A.GS_DES
+  - ARREDAMENTO
+  brand_super:                 # confronto: A.BS_DES
+  - EXTRA
+stagioni:
+  pe_mesi: [3, 4, 5, 6, 7, 8]       # Marzo - Agosto (Primavera-Estate)
+  ai_mesi: [9, 10, 11, 12, 1, 2]    # Settembre - Febbraio (Autunno-Inverno)
+
+
+# --- CATEGORIE CAPIENZA ESPOSITIVA ----------------------------------
+# Mappa la categoria del file TabellaCapienzaEspositiva.xlsx ai filtri
+# SQL sugli articoli per calcolare la saturazione espositiva.
+capienza_categorie:
+  ABBIGLIAMENTO:
+    campo: GS_DES
+    valori: [TOP, BOTTOM, CAPI SPALLA, SUIT, INTIMO]
+  ACCESSORI:
+    campo: GS_DES
+    valori: [ACCESSORI]
+  BAMBINO:
+    campo: SR_DES
+    valori: [KIDS]
+  SUB-DUED:
+    campo: TI_DES
+    valori: [SUB-DUED]
+  SCARPE:
+    campo: GS_DES
+    valori: [CALZATURE]
+
+
+# --- PARAMETRI HR ---------------------------------------------------
+# Ore lavoro per FTE. Tutti gli addetti in anagrafica sono considerati
+# full-time (40h/settimana).
+hr:
+  ore_settimanali_addetto: 40
