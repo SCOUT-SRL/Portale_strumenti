@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titolo %}{{ titolo }}{% endblock %}
+{% block contenuto %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › {{ titolo }}</p>
+<h1>{{ titolo }}</h1>
+
+{% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+
+{% if fase == 'carica' %}
+<div class="riquadro">
+  {% for p in spiegazione %}<p>{{ p|safe }}</p>{% endfor %}
+  <form method="post" action="{{ url_for(id_strumento + '.elabora_file') }}" enctype="multipart/form-data">
+    <input type="file" name="file" accept="{{ accetta }}" required>
+    <button type="submit">{{ bottone }}</button>
+  </form>
+  <p class="nota">Il file originale non viene modificato.</p>
+</div>
+{% elif fase == 'fatto' %}
+<div class="riquadro">
+  <h2>Fatto: {{ file }}</h2>
+  <p><a class="bottone" href="{{ url_for(id_strumento + '.scarica', token=token) }}">{{ scarica_testo }}</a></p>
+  <table class="dati">
+    {% if esito.voci %}
+      {% for etichetta, valore in esito.voci %}<tr><th>{{ etichetta }}</th><td>{{ valore }}</td></tr>{% endfor %}
+    {% else %}
+      <tr><th>Righe</th><td>{{ esito.righe }}</td></tr>
+      <tr><th>Colonne</th><td>{{ esito.colonne|map('string')|map('replace', 'None', '(vuota)')|join(' · ') }}</td></tr>
+    {% endif %}
+  </table>
+  {% for av in esito.avvisi %}<div class="avviso">{{ av }}</div>{% endfor %}
+  {% if esito.nomi %}
+  <details><summary>Foto nello zip: {{ esito.nomi|length }}</summary><p class="codici">{{ esito.nomi|join(', ') }}</p></details>
+  {% endif %}
+  <p class="nota">Il file resta scaricabile per 4 ore. <a href="{{ url_for(id_strumento + '.pagina') }}">Elabora un altro file</a></p>
+</div>
+{% endif %}
+{% endblock %}

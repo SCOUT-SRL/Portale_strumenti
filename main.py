@@ -57,7 +57,13 @@ def main():
             sys.exit("--prova-utente solo con --host 127.0.0.1")
         riconosci = lambda _req: f"{(cfg.get('accesso') or {}).get('dominio', 'SCOUT')}\\{args.prova_utente}"  # noqa: E731
 
-    app = crea_app(cfg, FonteGestionale(connessione_da_config(cfg["database"])), riconosci=riconosci)
+    from portale.carico import sorveglianza_da_config
+    sorveglianza = sorveglianza_da_config(cfg)
+    if sorveglianza is None:
+        logging.warning("Manca la sezione database_monitoring in shared/secrets.yaml: le letture pesanti "
+                        "(Controllo capienza) non partiranno")
+    app = crea_app(cfg, FonteGestionale(connessione_da_config(cfg["database"])), riconosci=riconosci,
+                   sorveglianza=sorveglianza)
 
     from waitress import serve
     logging.info("Portale strumenti su http://%s:%s", host, port)

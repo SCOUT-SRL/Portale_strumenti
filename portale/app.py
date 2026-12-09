@@ -14,16 +14,39 @@ from pathlib import Path
 from flask import Flask, abort, render_template, session
 
 from portale import accesso
+from portale.attivita import Attivita
 from portale.lavori import Lavori
 from portale.permessi import Permessi, Strumento
 from portale.registro import Registro
 
-VERSIONE = "0.1.2"
+VERSIONE = "0.6.0"
 
 STRUMENTI = [
     Strumento("info_articoli_foto", "Info articoli e foto",
               "Compila le colonne di anagrafica di un elenco di articoli e mette le foto: nella colonna FOTO "
               "o sotto ogni variante.", "info_articoli_foto.pagina"),
+    Strumento("controllo_capienza", "Controllo capienza espositiva",
+              "Confronta le esistenze dei negozi con la capienza espositiva per categoria, con i prospetti per "
+              "Brand Super, stagione e Sub-dued.", "controllo_capienza.pagina"),
+    Strumento("export_paypal", "Sistemazione export PayPal",
+              "Divide in colonne l'export CSV di PayPal e tiene solo le colonne usate.", "export_paypal.pagina"),
+    Strumento("vendite_ecommerce", "Sistemazione vendite e-commerce",
+              "Raddrizza l'export delle vendite e-commerce (prima riga di dati sfasata).", "vendite_ecommerce.pagina"),
+    Strumento("riepilogo_ordine", "Riepilogo ordine fornitore",
+              "Aggiunge al file ordine il foglio Riepilogo: le righe di ogni fascia per ogni negozio, con sconto e "
+              "prezzo netto.", "riepilogo_ordine.pagina"),
+    Strumento("atecodtag", "File .atecodtag per negozio",
+              "Dal Riepilogo della redistribuzione crea i file .atecodtag da importare in Atelier, uno per negozio.",
+              "atecodtag.pagina"),
+    Strumento("esporta_foto", "Esporta foto da ordine",
+              "Salva le foto del file ordine come JPG con il nome Modello+Variante (colonne D ed E), in uno zip.",
+              "esporta_foto.pagina"),
+    Strumento("liste_prelievo", "Liste di prelievo per zona",
+              "Legge dal gestionale le liste di prelievo divise per zona e crea un file .atecodtag per lista.",
+              "liste_prelievo.pagina"),
+    Strumento("etichette_ubicazioni", "Etichette ubicazioni",
+              "Da corsia, posti pallet, semipallet e piani crea il CSV delle etichette di ubicazione.",
+              "etichette_ubicazioni.pagina"),
 ]
 
 
@@ -34,8 +57,9 @@ def _chiave_sessione(cartella: Path) -> bytes:
     return f.read_bytes()
 
 
-def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None) -> Flask:
-    """`cfg`: configurazione (config.yaml + shared). `fonte`: letture dal gestionale (FonteGestionale o finta)."""
+def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None) -> Flask:
+    """`cfg`: configurazione (config.yaml + shared). `fonte`: letture dal gestionale (FonteGestionale o finta).
+    `sorveglianza`: controllo del carico del gestionale per le letture pesanti (portale/carico.py)."""
     base = Path(__file__).resolve().parent.parent
     app = Flask(__name__, template_folder=str(base / "templates"), static_folder=str(base / "static"))
     dati = Path(cfg.get("dati") or base / "data")
@@ -52,7 +76,10 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None) -> Flask:
                                strumenti=cfg.get("strumenti")), STRUMENTI),
         registro=Registro(dati / "portale.sqlite"),
         lavori=Lavori(dati / "lavori"),
+        attivita=Attivita(),
         fonte=fonte,
+        sorveglianza=sorveglianza,
+        cfg=cfg,
     )
     accesso.installa(app, acc.get("dominio", "SCOUT"), riconosci=riconosci, gruppi_di=gruppi_di)
 
@@ -96,9 +123,66 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None) -> Flask:
         return render_template("messaggio.html", titolo="File troppo grande",
                                testo="Il file supera il limite consentito."), 413
 
+    from portale.strumenti.web_controllo_capienza import bp as bp_capienza
+    from portale.strumenti.web_etichette_ubicazioni import bp as bp_etichette
     from portale.strumenti.web_info_articoli_foto import bp as bp_info
+    from portale.strumenti.web_liste_prelievo import bp as bp_liste
     app.register_blueprint(bp_info)
+    app.register_blueprint(bp_capienza)
+    app.register_blueprint(bp_liste)
+    app.register_blueprint(bp_etichette)
+    _registra_conversioni(app)
     return app
+
+
+def _registra_conversioni(app) -> None:
+    """Strumenti "carica e scarica" senza scelte (macro registrate)."""
+    from portale.strumenti import sistemazione_export as se
+    from portale.strumenti.web_conversione import crea_blueprint
+    app.register_blueprint(crea_blueprint(
+        "export_paypal", "/strumenti/export-paypal", "Sistemazione export PayPal",
+        ["Carica l'export CSV scaricato da PayPal (va bene anche lo stesso file aperto in Excel e salvato).",
+         "Lo strumento divide le righe in colonne (testo tra virgolette, numeri e date in formato italiano) "
+         "e tiene le colonne <b>1-10, 32 e 36</b>, come la macro <i>Paypal</i>."],
+        ".csv,.xlsx,.xls", se.paypal, se.nome_risultato))
+    app.register_blueprint(crea_blueprint(
+        "vendite_ecommerce", "/strumenti/vendite-ecommerce", "Sistemazione vendite e-commerce",
+        ["Carica l'export delle vendite e-commerce.",
+         "Come la macro <i>VENDITEECOMMERCE</i>: l'intestazione della colonna E va in D, si toglie la riga 2, "
+         "la prima riga di dati (E:I) si sposta di una colonna a destra e si toglie la colonna E."],
+        ".xlsx,.xls,.csv", se.vendite_ecommerce, se.nome_risultato))
+    from portale.strumenti import atecodtag as at
+    from portale.strumenti import riepilogo_ordine as ro
+    app.register_blueprint(crea_blueprint(
+        "riepilogo_ordine", "/strumenti/riepilogo-ordine", "Riepilogo ordine fornitore",
+        ["Carica il file ordine con i fogli delle fasce (A, B, …; intestazioni in riga 20), il foglio <b>NEGOZI</b> "
+         "(azienda, negozio, fascia, consegna) e il foglio <b>INFO FORNITORE</b>.",
+         "Come la macro <i>Riepilogo_ordine</i> si aggiunge il foglio <b>Riepilogo</b>: le righe di ogni fascia per "
+         "ogni negozio, con azienda, consegna, % sconto e prezzo di acquisto netto. Si scarica il file completo."],
+        ".xlsx,.xlsm,.xls", ro.elabora, ro.nome_risultato, bottone="Crea il Riepilogo",
+        scarica_testo="Scarica il file con il Riepilogo"))
+
+    def _atecodtag(contenuto, nome_file):
+        return at.crea(contenuto, nome_file, app.extensions["portale"]["fonte"].tabelle_taglie())
+
+    app.register_blueprint(crea_blueprint(
+        "atecodtag", "/strumenti/atecodtag", "File .atecodtag per negozio",
+        ["Carica il file con il foglio <b>Riepilogo</b> della redistribuzione (ModelloVariante in A1, tabella "
+         "taglie in H, negozio in I, quantità per posizione di taglia da J).",
+         "Come la macro <i>Crea_file_atecodtag</i> si ottiene un file <b>NEGOZIO.atecodtag</b> per negozio "
+         "(ModelloVariante;taglia;quantità) da importare in Atelier, tutti in uno zip. Le taglie si leggono dal "
+         "gestionale: non serve più <i>C:\\Distribuzione\\TabelleTaglie.xls</i>."],
+        ".xlsx,.xlsm,.xls", _atecodtag, at.nome_zip, mimetype="application/zip", bottone="Crea i file",
+        scarica_testo="Scarica lo zip dei file .atecodtag"))
+    from portale.strumenti import esporta_foto as ef
+    app.register_blueprint(crea_blueprint(
+        "esporta_foto", "/strumenti/esporta-foto", "Esporta foto da ordine",
+        ["Carica il file ordine (.xlsx). Ogni immagine di ogni foglio diventa un JPG che si chiama come le colonne "
+         "<b>D</b> ed <b>E</b> (Modello e Variante) della sua riga, come la macro <i>Esporta_foto_da_ordine</i>.",
+         "Si scarica uno zip con le foto a piena qualità, da estrarre dove servono (la macro le metteva in "
+         "<i>C:\\at98\\tempfoto</i>)."],
+        ".xlsx,.xlsm", ef.esporta, ef.nome_zip, mimetype="application/zip", bottone="Esporta le foto",
+        scarica_testo="Scarica lo zip delle foto"))
 
 
 def puo_usare(id_strumento: str) -> None:

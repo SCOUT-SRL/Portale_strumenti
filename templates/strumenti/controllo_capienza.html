@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titolo %}Controllo capienza espositiva{% endblock %}
+{% block contenuto %}
+{% if fase == 'attesa' %}<meta http-equiv="refresh" content="5">{% endif %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › Controllo capienza espositiva</p>
+<h1>Controllo capienza espositiva</h1>
+
+{% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+
+{% if fase == 'carica' %}
+<div class="riquadro">
+  <p>Carica il file delle capienze (<b>TabellaCapienzaEspositiva.xlsx</b>, nella cartella <i>Controllo capienza espositiva</i>):
+  foglio <b>Capienza Espositiva</b> con le colonne NEGOZIO, CATEGORIA e CAPIENZA ESPOSITIVA.</p>
+  <p>Lo strumento legge le esistenze dei negozi dal gestionale e prepara un file Excel con i prospetti:</p>
+  <ul>
+    <li><b>Controllo capienza espositiva</b>: referenze per negozio e categoria contro la capienza, con la differenza %;</li>
+    <li><b>Brand Super</b>: pezzi e referenze con il peso sul negozio;</li>
+    <li><b>Stagione</b>: pezzi e referenze NEW/OLD, filtrabili per Brand Super;</li>
+    <li><b>Sub-dued</b>: pezzi contro il parametro di controllo;</li>
+    <li>il foglio con tutti i dati, per altre tabelle pivot.</li>
+  </ul>
+  <form method="post" action="{{ url_for('controllo_capienza.avvia') }}" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx,.xlsm,.xls" required>
+    <button type="submit">Prepara il prospetto</button>
+  </form>
+  <p class="nota">La lettura delle esistenze dal gestionale impiega di solito uno o due minuti: la pagina si aggiorna da sola.</p>
+</div>
+
+{% elif fase == 'attesa' %}
+<div class="riquadro">
+  <h2>{{ 'In coda' if st.fase == 'in coda' else 'Elaborazione in corso' }}</h2>
+  <p>{{ st.messaggio }}… <span class="nota">({{ trascorsi }} secondi)</span></p>
+  {% if st.fase == 'in coda' %}<p class="nota">Un'altra lettura pesante è in corso: si parte appena finisce.</p>{% endif %}
+  <p class="nota">La pagina si aggiorna da sola. Si può anche chiudere e tornare più tardi dallo stesso indirizzo.</p>
+</div>
+
+{% elif fase == 'fatto' %}
+<div class="riquadro">
+  <h2>Prospetto pronto</h2>
+  <p><a class="bottone" href="{{ url_for('controllo_capienza.scarica', token=token) }}">Scarica il file Excel</a></p>
+  <table class="dati">
+    <tr><th>Esistenze lette</th><td>{{ rp.quando }} ({{ rp.secondi }} secondi)</td></tr>
+    <tr><th>Righe</th><td>{{ '{:,}'.format(rp.righe).replace(',', '.') }} su {{ rp.negozi }} negozi</td></tr>
+    <tr><th>Capienze dal file</th><td>{{ rp.capienze }} righe ({{ file }})</td></tr>
+    {% if rp.esclusi %}<tr><th>Negozi esclusi</th><td>{{ rp.esclusi|join(', ') }} (di servizio o non operativi)</td></tr>{% endif %}
+  </table>
+  {% for av in rp.avvisi %}<div class="avviso">{{ av }}</div>{% endfor %}
+  <p class="nota">Il file resta scaricabile per 4 ore. <a href="{{ url_for('controllo_capienza.pagina') }}">Prepara un altro prospetto</a></p>
+</div>
+{% endif %}
+{% endblock %}

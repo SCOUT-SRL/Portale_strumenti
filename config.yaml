@@ -28,9 +28,43 @@ reparti:
   - {id: b2b,             nome: B2B,                          gruppi: [Portale_B2B]}
   - {id: amministrazione, nome: Amministrazione e e-commerce, gruppi: [Portale_Amministrazione]}
 
-# Strumenti: reparti in cui compaiono, più eventuali gruppi o utenti abilitati solo a quello strumento.
+# Strumenti: `reparti` i cui gruppi danno accesso, `gruppi`/`utenti` abilitati solo a quello strumento,
+# `sezioni` dove compare nella pagina iniziale (se manca: i suoi reparti).
 strumenti:
   info_articoli_foto:
     reparti: [prodotto, ordini_marca]
+    gruppi: []
+    utenti: []
+  riepilogo_ordine:                   # usata da Bolla, F. Nanetti, Visani, Delfrate, ordinimarca, Mosca, Costella
+    reparti: [ordini_marca, prodotto]
+    gruppi: []
+    utenti: []
+  atecodtag:                          # usata da Bolla, F. Nanetti, La Valle, Visani, ordinimarca, Mosca, Costella
+    reparti: [ordini_marca, distribuzione]
+    gruppi: []
+    utenti: []
+  esporta_foto:                       # usata da Bolla, Mosca, Costella, F. Nanetti, Visani, ordinimarca
+    reparti: [ordini_marca, prodotto]
+    gruppi: []
+    utenti: []
+  export_paypal:                      # macro di Ester Galassi: abilitata subito anche per utente
+    reparti: [amministrazione]
+    gruppi: []
+    utenti: [egalassi]
+  vendite_ecommerce:
+    reparti: [amministrazione]
+    gruppi: []
+    utenti: [egalassi]
+  controllo_capienza:                 # decisione 01/12/2026: solo il gruppo che ha già la cartella capienze
+    sezioni: [visual]
+    reparti: []
+    gruppi: [Controllo_capienza_espositiva]
+    utenti: []
+  liste_prelievo:                     # usata da Marcello Marangoni
+    reparti: [logistica]
+    gruppi: []
+    utenti: []
+  etichette_ubicazioni:               # usata dai profili condivisi Logistica, marca, marca2
+    reparti: [logistica, ordini_marca]
     gruppi: []
     utenti: []

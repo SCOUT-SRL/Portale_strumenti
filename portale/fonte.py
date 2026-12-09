@@ -52,6 +52,15 @@ SELECT Chiave, Pathname, Fonte FROM Z WHERE Rn <= 20 ORDER BY Chiave, Rn
 """
 
 
+SQL_ESISTENZE_CAPIENZA = "SELECT * FROM Viste_di_servizio.dbo.Controllo_capienza_espositiva_Ver_2"
+TIMEOUT_ESISTENZE_CAPIENZA_S = 900
+# Vista della macro Liste_di_prelievo_splittate (ver. 1.0): la macro legge proprio quella "per_prove"
+# (modificata il 13/12/2024; la Liste_di_prelievo_per_split del 25/01/2024 ha in più TE_NDOC). Definizione
+# non leggibile con scout_readonly.
+VISTA_LISTE_SPLIT = "Liste_di_prelievo_per_split_prelievi_per_prove"
+TIMEOUT_LISTE_SPLIT_S = 600
+
+
 def _t(v) -> str:
     return "" if v is None else str(v).strip()
 
@@ -62,10 +71,10 @@ class FonteGestionale:
     def __init__(self, connetti):
         self._connetti = connetti
 
-    def _leggi(self, sql: str, parametri: tuple = ()):
+    def _leggi(self, sql: str, parametri: tuple = (), timeout: int = TIMEOUT_S):
         cn = self._connetti()
         try:
-            cn.timeout = TIMEOUT_S
+            cn.timeout = timeout
             cur = cn.cursor()
             cur.execute(sql, parametri)
             nomi = [d[0] for d in cur.description]
@@ -101,6 +110,70 @@ class FonteGestionale:
                 if k and p and k not in out:
                     out[k] = p
         return out
+
+    def esistenze_capienza(self, sorveglianza=None, passo=lambda testo: None) -> list:
+        """Righe della vista della macro Controllo_capienza_espositiva_Ver3: una per negozio e ModelloVariante
+        con Categoria, Stagione (NEW/OLD), BrandSuper, Esistenza (pezzi) e Conteggio (referenze: 1 o 0,5).
+        Pesante (67 s il 01/12/2026): parte solo col via libera del controllo del carico e viene annullata
+        sul server se il gestionale va sotto sforzo (portale/carico.py). Senza controllo non parte."""
+        return self._leggi_pesante(SQL_ESISTENZE_CAPIENZA, TIMEOUT_ESISTENZE_CAPIENZA_S, sorveglianza, passo,
+                                   "Lettura delle esistenze dal gestionale, sotto controllo del carico "
+                                   "(di solito uno o due minuti)")
+
+    def liste_prelievo_split(self, sorveglianza=None, passo=lambda testo: None) -> list:
+        """Righe della vista della macro Liste_di_prelievo_splittate: Lista (nome del file), Ubicazione1,
+        ModelloVariante, Taglia, MM_QTA. 5 s e 3.953 righe il 09/12/2026: si legge comunque col controllo del
+        carico."""
+        return self._leggi_pesante(
+            f"SELECT Lista, Ubicazione1, ModelloVariante, Taglia, MM_QTA FROM Viste_di_servizio.dbo.{VISTA_LISTE_SPLIT}",
+            TIMEOUT_LISTE_SPLIT_S, sorveglianza, passo,
+            "Lettura delle liste di prelievo dal gestionale, sotto controllo del carico (pochi secondi)")
+
+    def _leggi_pesante(self, sql: str, timeout: int, sorveglianza, passo, messaggio: str) -> list:
+        """Lettura che parte solo col via libera del controllo del carico e viene annullata sul server se il
+        gestionale va sotto sforzo (portale/carico.py). Senza controllo non parte."""
+        from portale.carico import GestionaleOccupato
+        if sorveglianza is None:
+            raise GestionaleOccupato("Controllo del carico del gestionale non configurato (sezione "
+                                     "database_monitoring di shared/secrets.yaml): lettura non avviata. Avvisare l'IT.")
+        cn = self._connetti()
+        try:
+            cn.timeout = timeout
+            cur = cn.cursor()
+
+            def lettura():
+                cur.execute(sql)
+                nomi = [d[0] for d in cur.description]
+                return [dict(zip(nomi, r)) for r in cur.fetchall()]
+
+            return sorveglianza.esegui(lettura, cur.cancel, passo, messaggio)
+        finally:
+            cn.close()
+
+    def tabelle_taglie(self) -> dict:
+        """Sigla della tabella taglie -> taglie nell'ordine delle colonne (posizione 1 = prima taglia).
+        Regola verificata il 01/12/2026 sulla TabelleTaglie.xls usata dalla macro Crea_file_atecodtag: taglie
+        NON cancellate in ordine di TR_ORDINE (31 tabelle su 35 identiche; le altre 4 cambiate nel gestionale
+        dopo il 2023 e rimaste vecchie nella copia locale)."""
+        out: dict = {}
+        for r in self._leggi(
+                "SELECT T.ta_sigla AS sigla, R.TR_DES AS taglia FROM at98db.dbo.Taglie T WITH(NOLOCK) "
+                "JOIN at98db.dbo.Taglie_righe R WITH(NOLOCK) ON R.TR_ID_TAGLIE = T.TA_ID "
+                "WHERE R.TR_CANCELLATO = 0 ORDER BY T.ta_sigla, R.TR_ORDINE, R.TR_ID"):
+            sigla = _t(r["sigla"])
+            if sigla:
+                out.setdefault(sigla, []).append(_t(r["taglia"]))
+        return out
+
+    def nomi_negozi(self, ids) -> set:
+        """Nomi (NE_DES) dei negozi con questi NE_ID: servono per escludere quelli di servizio e gli altri
+        della lista di config_shared quando una vista restituisce solo il nome."""
+        ids = [int(i) for i in ids]
+        if not ids:
+            return set()
+        segnaposto = ",".join("?" * len(ids))
+        return {_t(r["NE_DES"]) for r in self._leggi(
+            f"SELECT NE_DES FROM at98db.dbo.Negozi WITH(NOLOCK) WHERE NE_ID IN ({segnaposto})", tuple(ids))}
 
     def foto_modelli(self, codici) -> dict:
         """codice -> [(percorso, 'MODELLO'|'VARIANTE'), ...] in ordine di priorità."""

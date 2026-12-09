@@ -1,11 +1,13 @@
 """
 Reparti, strumenti e permessi
 =============================
-Uno strumento si vede se l'utente:
+Uno strumento compare nelle `sezioni` (reparti della pagina iniziale) indicate in configurazione e si
+può usare se l'utente:
 - è tra gli amministratori (vedono tutto);
-- è in un gruppo AD di uno dei reparti dello strumento;
+- è in un gruppo AD di uno dei `reparti` dello strumento;
 - è in un gruppo AD o nell'elenco utenti indicati per quello strumento.
-I nomi dei gruppi non distinguono maiuscole e minuscole. La configurazione sta in config.yaml.
+Senza `sezioni` lo strumento compare nei suoi `reparti`. I nomi dei gruppi non distinguono maiuscole e
+minuscole. La configurazione sta in config.yaml.
 """
 
 from __future__ import annotations
@@ -31,7 +33,8 @@ class Permessi:
         self.regole = {}
         for s in strumenti:
             r = regole.get(s.id) or {}
-            self.regole[s.id] = dict(reparti=list(r.get("reparti") or []),
+            reparti = list(r.get("reparti") or [])
+            self.regole[s.id] = dict(reparti=reparti, sezioni=list(r.get("sezioni") or reparti),
                                      gruppi={g.lower() for g in r.get("gruppi") or []},
                                      utenti={u.lower() for u in r.get("utenti") or []})
 
@@ -49,11 +52,11 @@ class Permessi:
 
     def home(self, login: str, gruppi) -> list:
         """[(reparto, [strumenti visibili])] nell'ordine della configurazione, senza reparti vuoti.
-        Uno strumento di più reparti compare in ognuno."""
+        Uno strumento di più sezioni compare in ognuna."""
         out = []
         for rep in self.reparti:
             visibili = [self.strumenti[i] for i, r in self.regole.items()
-                        if rep["id"] in r["reparti"] and self.puo_usare(login, gruppi, i)]
+                        if rep["id"] in r["sezioni"] and self.puo_usare(login, gruppi, i)]
             if visibili:
                 out.append((rep["nome"], visibili))
         return out

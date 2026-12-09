@@ -53,6 +53,46 @@ def test_foto_varianti_e_modelli(fonte, esempi):
     assert all(f in ("MODELLO", "VARIANTE") for _, f in modelli[esempi[0][0]])
 
 
+def test_nomi_negozi_esclusi(fonte):
+    # ORDINI AFFILIATI (90000060) compare nella vista della capienza e va escluso
+    assert "ORDINI AFFILIATI" in fonte.nomi_negozi([90000060, 57])
+
+
+def test_colonne_vista_capienza(fonte):
+    """Solo i metadati della vista (pesante, oltre un minuto): le colonne attese dallo strumento ci sono."""
+    from portale.strumenti.controllo_capienza import COLONNE_VISTA
+    righe = fonte._leggi("SELECT c.name FROM Viste_di_servizio.sys.columns c "
+                         "WHERE c.object_id = OBJECT_ID('Viste_di_servizio.dbo.Controllo_capienza_espositiva_Ver_2')")
+    assert set(COLONNE_VISTA) <= {r["name"] for r in righe}
+
+
+def test_colonne_vista_liste_prelievo(fonte):
+    """Solo i metadati (tempo della vista non misurato): ci sono le colonne lette dallo strumento."""
+    from portale.fonte import VISTA_LISTE_SPLIT
+    righe = fonte._leggi("SELECT c.name FROM Viste_di_servizio.sys.columns c "
+                         "WHERE c.object_id = OBJECT_ID(?)", ("Viste_di_servizio.dbo." + VISTA_LISTE_SPLIT,))
+    assert {"Lista", "Ubicazione1", "ModelloVariante", "Taglia", "MM_QTA"} <= {r["name"] for r in righe}
+
+
+def test_tabelle_taglie(fonte):
+    """Taglie attive in ordine TR_ORDINE: la S come nella TabelleTaglie.xls, la F con le mezze misure."""
+    t = fonte.tabelle_taglie()
+    assert len(t) > 30
+    assert t["S"][:3] == ["27/30", "31/34", "35/38"]
+    assert t["F"][:3] == ["35", "35,5", "36"]
+
+
+def test_controllo_del_carico_vero():
+    """Utenza di monitoraggio di shared/secrets.yaml: legge lo stato del server (solo DMV)."""
+    from shared.config_loader import ConfigLoader
+    from portale.carico import sorveglianza_da_config
+    s = sorveglianza_da_config(ConfigLoader(BASE / "config.yaml").load())
+    assert s is not None, "manca database_monitoring in shared/secrets.yaml"
+    stato = s._leggi()
+    assert stato["cpu"] and stato["cpu_logiche"] >= 1
+    assert not any("non disponibile" in m for m in s.controlla(durante=False))
+
+
 def test_foto_leggibili_dal_pc(fonte, esempi):
     from portale.immagini import apri_foto
     foto = fonte.foto_varianti([m + v for m, v in esempi])

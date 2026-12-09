@@ -59,7 +59,7 @@ def test_file_xls_e_non_excel():
         iaf.apri(b"non sono un excel", "finto.xlsx")
 
 
-def test_avviso_immagini_presenti(tmp_path):
+def test_immagini_presenti_nessun_avviso(tmp_path):
     from openpyxl.drawing.image import Image as XlImage
     wb = Workbook()
     ws = wb.active
@@ -69,7 +69,33 @@ def test_avviso_immagini_presenti(tmp_path):
     buf = io.BytesIO()
     wb.save(buf)
     a = iaf.analizza(iaf.apri(buf.getvalue(), "a.xlsx"), contenuto=buf.getvalue())
-    assert any("immagini" in av for av in a.avvisi)
+    assert not any("perdono" in av or "non ci saranno" in av for av in a.avvisi)
+
+
+def test_file_di_excel_con_casella_di_testo():
+    """File fatto con Excel: immagine ritagliata, grafico, casella di testo, commento (tests/dati/oggetti_excel.xlsx)."""
+    from pathlib import Path
+    f = (Path(__file__).parent / "dati" / "oggetti_excel.xlsx").read_bytes()
+    a = iaf.analizza(iaf.apri(f, "o.xlsx"), contenuto=f)
+    assert any("caselle di testo" in av for av in a.avvisi)
+    out, _ = iaf.elabora(f, "o.xlsx", FonteFinta({"M1AA": articolo("M1", "AA")}))
+    ws = _apri(out).active
+    assert len(ws._images) == 1 and len(ws._charts) == 1 and ws["A2"].comment is not None
+
+
+def test_rielaborare_non_raddoppia_le_foto(tmp_path):
+    fonte = FonteFinta({"M1AA": articolo("M1", "AA")}, foto={"M1AA": foto_finta(tmp_path, "1.jpg")})
+    f = xlsx([["MODELLOVARIANTE", "FOTO"], ["M1AA"], ["M1AA"]])
+    una, _ = iaf.elabora(f, "a.xlsx", fonte)
+    due, rp = iaf.elabora(una, "a.xlsx", fonte)
+    assert len(_apri(due).active._images) == 2 and rp.foto_tolte == 2
+
+
+def test_foto_sotto_toglie_le_vecchie_della_colonna(tmp_path):
+    fonte = FonteFinta(foto={"M1AA": foto_finta(tmp_path, "1.jpg")})
+    una, _ = iaf.elabora(xlsx([["MODELLOVARIANTE"], ["M1AA"]]), "a.xlsx", fonte, foto_sotto=True)
+    due, rp = iaf.elabora(una, "a.xlsx", fonte, foto_sotto=True)
+    assert len(_apri(due).active._images) == 1 and rp.foto_tolte == 1
 
 
 def test_scelta_del_foglio():

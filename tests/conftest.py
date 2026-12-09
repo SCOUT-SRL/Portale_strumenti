@@ -37,11 +37,34 @@ def foto_finta(cartella: Path, nome: str, w=400, h=600, colore=(200, 30, 30)) ->
 class FonteFinta:
     """Stesse risposte della FonteGestionale, da dizionari. Registra le chiamate."""
 
-    def __init__(self, articoli=None, foto=None, modelli=None):
+    def __init__(self, articoli=None, foto=None, modelli=None, esistenze=None, negozi=None, liste=None):
         self.articoli = articoli or {}      # ModelloVariante -> dict campi (come la funzione: nomi con spazi)
         self.foto = foto or {}              # ModelloVariante -> percorso
         self.modelli = modelli or {}        # codice -> [(percorso, fonte)]
+        self.esistenze = esistenze or []    # righe della vista Controllo_capienza_espositiva_Ver_2
+        self.negozi = negozi or {}          # NE_ID -> NE_DES
+        self.liste = liste or []            # righe della vista Liste_di_prelievo_per_split_prelievi_per_prove
         self.chiamate = []
+
+    def esistenze_capienza(self, sorveglianza=None, passo=lambda testo: None):
+        self.chiamate.append(("esistenze",))
+        if sorveglianza is not None:
+            return sorveglianza.esegui(lambda: [dict(r) for r in self.esistenze], lambda: None, passo)
+        return [dict(r) for r in self.esistenze]
+
+    def liste_prelievo_split(self, sorveglianza=None, passo=lambda testo: None):
+        self.chiamate.append(("liste",))
+        if sorveglianza is not None:
+            return sorveglianza.esegui(lambda: [dict(r) for r in self.liste], lambda: None, passo)
+        return [dict(r) for r in self.liste]
+
+    def tabelle_taglie(self):
+        self.chiamate.append(("taglie",))
+        return {"S": ["XS", "S", "M", "L", "XL"], "F": ["35", "35,5", "36"], "UN": ["UNI"]}
+
+    def nomi_negozi(self, ids):
+        self.chiamate.append(("negozi", list(ids)))
+        return {self.negozi[i] for i in ids if i in self.negozi}
 
     def dati_articoli(self, codici, per_modello_variante):
         self.chiamate.append(("dati", list(codici), per_modello_variante))

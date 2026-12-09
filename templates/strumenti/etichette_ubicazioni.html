@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titolo %}Etichette ubicazioni{% endblock %}
+{% block contenuto %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › Etichette ubicazioni</p>
+<h1>Etichette ubicazioni</h1>
+
+{% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+
+<div class="riquadro">
+  <p>Crea il file <b>Etichette Corsia &lt;corsia&gt;.csv</b> con un'ubicazione per riga
+  (<i>corsia.posto pallet.semipallet.piano</i>, es. L06.007.A.5), come la macro <i>Creazione file Ubicazioni</i>.
+  Per ogni posto pallet si creano tutti i semipallet e tutti i piani indicati.</p>
+  <form method="post" action="{{ url_for('etichette_ubicazioni.anteprima') }}">
+    <table class="dati modulo">
+      <tr><th>Corsia</th><td colspan="2"><input name="corsia" value="{{ v.corsia }}" maxlength="3" size="5"
+          required autofocus placeholder="L06"> <span class="nota">3 caratteri: lettera e due cifre (L06) oppure tre cifre (003)</span></td></tr>
+      <tr><th></th><th>Da</th><th>A</th></tr>
+      <tr><th>Posto pallet</th>
+        <td><input name="da_pallet" value="{{ v.da_pallet }}" type="number" min="1" max="999" required></td>
+        <td><input name="a_pallet" value="{{ v.a_pallet }}" type="number" min="1" max="999" required></td></tr>
+      <tr><th>Semipallet</th>
+        {% for k in ('da_semipallet', 'a_semipallet') %}
+        <td><select name="{{ k }}">{% for s in ('A', 'B') %}<option{{ ' selected' if v[k] == s }}>{{ s }}</option>{% endfor %}</select></td>
+        {% endfor %}</tr>
+      <tr><th>Piano</th>
+        <td><input name="da_piano" value="{{ v.da_piano }}" type="number" min="0" max="99" required></td>
+        <td><input name="a_piano" value="{{ v.a_piano }}" type="number" min="0" max="99" required></td></tr>
+    </table>
+    <button type="submit">Mostra le etichette</button>
+  </form>
+</div>
+
+{% if righe %}
+<div class="riquadro">
+  <h2>{{ righe|length }} etichette</h2>
+  <p>Da <b>{{ righe[0] }}</b> a <b>{{ righe[-1] }}</b>.</p>
+  <p><a class="bottone" href="{{ url_for('etichette_ubicazioni.scarica', **v) }}">Scarica {{ nome }}</a></p>
+  <p class="nota">Il file va salvato in <i>C:\AT98\Import</i>, dove lo metteva la macro.</p>
+  <details><summary>Elenco completo</summary>
+    <pre>{{ righe|join('\n') }}</pre>
+  </details>
+</div>
+{% endif %}
+{% endblock %}

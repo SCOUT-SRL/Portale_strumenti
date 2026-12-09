@@ -17,8 +17,10 @@ Sul foglio caricato:
 - foto del codice: quella della variante; per i codici senza foto e senza anagrafica, trattati come
   Modello, la foto del Modello o in mancanza quella della prima variante (versione di novembre 2026).
 
-Il file non si modifica sul posto: si scarica il risultato. openpyxl non conserva le immagini e i grafici
-già presenti nel file: l'analisi lo segnala prima di procedere.
+Il file non si modifica sul posto: si scarica il risultato. Immagini, grafici e commenti già presenti
+restano; caselle di testo e forme disegnate si perdono (limite di openpyxl): l'analisi lo segnala prima.
+Le foto già presenti nella colonna FOTO (o, foto sotto, nella colonna del codice) si tolgono prima di
+rimetterle: rielaborare un file già elaborato non raddoppia le foto.
 """
 
 from __future__ import annotations
@@ -27,10 +29,10 @@ import io
 import zipfile
 from dataclasses import dataclass, field
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from portale import immagini, xls
+from portale import immagini
+from portale.file_excel import ErroreFile, apri, nome_intestazione  # noqa: F401 - usati anche dalle pagine
 
 NOME = "Info articoli e foto"
 RIGHE_RICERCA_INTESTAZIONE = 30
@@ -46,14 +48,6 @@ RIGHE_FOTO_SOTTO = 7
 CAMPI_ANAGRAFICA = ["MODELLOVARIANTE", "MODELLO", "VARIANTE", "SIGLASTAGIONE", "STAGIONE", "BRAND", "GRUPPO",
                     "SETTORE", "DESCRIZIONEMODELLO", "DESCRIZIONE", "COLORE", "TESSUTO", "TABTAGLIA",
                     "TIPOLOGIATAGLIA", "ACQUISTOLORDO", "VENDITA", "VALUE"]
-
-
-class ErroreFile(Exception):
-    """Il file non si può elaborare: il messaggio è per l'utente."""
-
-
-def nome_intestazione(v) -> str:
-    return str(v).strip().upper().replace(" ", "") if v is not None else ""
 
 
 def testo_cella(v) -> str:
@@ -100,41 +94,34 @@ class Riepilogo:
     non_trovati: list = field(default_factory=list)
     righe_vuote_inserite: int = 0
     modo_foto: str = ""
+    foto_tolte: int = 0                 # foto già presenti tolte prima di rimetterle
 
 
 # ---------------------------------------------------------------- lettura del file
 
-def apri(contenuto: bytes, nome_file: str):
-    est = nome_file.lower().rsplit(".", 1)[-1] if "." in nome_file else ""
-    if est == "xls":
-        try:
-            return xls.converti(contenuto)
-        except xls.ErroreXls as e:
-            raise ErroreFile("Il file .xls non si legge come file Excel 97-2003 (a volte i programmi salvano "
-                             "come .xls file che non lo sono): aprirlo in Excel, salvarlo come .xlsx e "
-                             f"ricaricarlo. Dettaglio: {e}") from e
-    if est not in ("xlsx", "xlsm"):
-        raise ErroreFile("Caricare un file Excel .xlsx, .xlsm o .xls.")
-    try:
-        return load_workbook(io.BytesIO(contenuto), keep_vba=(est == "xlsm"))
-    except Exception as e:  # noqa: BLE001 - qualsiasi file illeggibile
-        raise ErroreFile(f"Il file non si apre come file Excel ({type(e).__name__}).") from e
-
-
 def oggetti_persi(contenuto: bytes) -> list:
-    """Immagini e grafici già nel file: openpyxl non li riscrive."""
+    """Oggetti del file che openpyxl non riscrive. Provato il 01/12/2026 su un file fatto con Excel: immagini
+    (anche ritagliate), grafici e commenti restano; caselle di testo e forme disegnate si perdono."""
     try:
-        nomi = zipfile.ZipFile(io.BytesIO(contenuto)).namelist()
+        z = zipfile.ZipFile(io.BytesIO(contenuto))
     except zipfile.BadZipFile:
         return []
     persi = []
-    if any(n.startswith("xl/media/") for n in nomi):
-        persi.append("immagini")
-    if any(n.startswith("xl/charts/") for n in nomi):
-        persi.append("grafici")
-    if any(n.startswith("xl/pivotTables/") for n in nomi):
-        persi.append("tabelle pivot")
+    disegni = [n for n in z.namelist() if n.startswith("xl/drawings/") and n.endswith(".xml")]
+    if any(b"<xdr:sp>" in z.read(n) or b"<xdr:sp " in z.read(n) for n in disegni):
+        persi.append("caselle di testo o forme disegnate")
+    if any(n.startswith("xl/ctrlProps/") for n in z.namelist()):
+        persi.append("controlli (pulsanti, caselle di controllo)")
     return persi
+
+
+def togli_immagini(ws, colonna: int, da_riga: int = 1, a_riga: int | None = None) -> int:
+    """Toglie le immagini con l'angolo in alto a sinistra nella colonna (e nelle righe) indicate."""
+    prima = len(ws._images)
+    ws._images = [im for im in ws._images
+                  if not (im.anchor._from.col + 1 == colonna and im.anchor._from.row + 1 >= da_riga
+                          and (a_riga is None or im.anchor._from.row + 1 <= a_riga))]
+    return prima - len(ws._images)
 
 
 def _trova_riga_intestazione(ws) -> int:
@@ -201,8 +188,8 @@ def analizza(wb, foglio: str | None = None, contenuto: bytes | None = None) -> A
     elif contenuto is not None:
         persi = oggetti_persi(contenuto)
         if persi:
-            a.avvisi.append("Il file contiene " + ", ".join(persi) + ": nel file elaborato non ci saranno più "
-                            "(le foto della colonna FOTO vengono rimesse).")
+            a.avvisi.append("Il file contiene " + ", ".join(persi) + ": nel file elaborato non ci saranno più. "
+                            "Immagini, grafici e commenti restano.")
     if any("," in k for k in codici):
         a.avvisi.append("Alcuni codici contengono una virgola: la funzione del gestionale li spezza, per loro "
                         "anagrafica e foto non si trovano.")
@@ -325,6 +312,7 @@ def elabora(contenuto: bytes, nome_file: str, fonte, foglio: str | None = None,
         dim = ws.column_dimensions[lett]
         if (dim.width or immagini.LARGHEZZA_COLONNA_STD) < LARGHEZZA_MIN_COLONNA_FOTO:
             dim.width = LARGHEZZA_MIN_COLONNA_FOTO
+        rp.foto_tolte = togli_immagini(ws, col, a.prima_riga, a.ultima_riga)   # file già elaborato: niente doppioni
         for r in range(a.prima_riga, a.ultima_riga + 1):
             ws.row_dimensions[r].height = ALTEZZA_RIGA_FOTO
         h_max = ALTEZZA_FOTO_CM * immagini.PX_PER_CM
@@ -343,8 +331,9 @@ def elabora(contenuto: bytes, nome_file: str, fonte, foglio: str | None = None,
             immagini.inserisci(ws, foto[k][1], col, r, x, y, w, h)
             rp.foto_inserite += 1
     elif rp.modo_foto == "sotto":
-        rp.righe_vuote_inserite, ultima = separa_blocchi(ws, a.colonne_codice, a.prima_riga, a.ultima_riga)
         col = a.colonne_codice[0]
+        rp.foto_tolte = togli_immagini(ws, col)          # come Inserisci_Foto_sotto_Varianti
+        rp.righe_vuote_inserite, ultima = separa_blocchi(ws, a.colonne_codice, a.prima_riga, a.ultima_riga)
         for r in range(a.prima_riga, ultima + 1):
             k = codice_riga(ws, r, a.colonne_codice)
             if not k or k == codice_riga(ws, r + 1, a.colonne_codice):

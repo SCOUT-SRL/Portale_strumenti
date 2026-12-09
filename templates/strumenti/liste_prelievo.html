@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titolo %}Liste di prelievo per zona{% endblock %}
+{% block contenuto %}
+{% if fase == 'attesa' %}<meta http-equiv="refresh" content="5">{% endif %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › Liste di prelievo per zona</p>
+<h1>Liste di prelievo per zona</h1>
+
+{% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+
+{% if fase == 'avvio' %}
+<div class="riquadro">
+  <p>Lo strumento legge dal gestionale le liste di prelievo divise per zona del magazzino e crea un file
+  <b>.atecodtag</b> per lista (ModelloVariante;taglia;quantità, in ordine di ubicazione), come la macro
+  <i>Liste di prelievo splittate</i>.</p>
+  <p>Si scarica uno zip: i file vanno estratti in <i>C:\AT98\Import</i> per importarli in Atelier.</p>
+  <form method="post" action="{{ url_for('liste_prelievo.avvia') }}">
+    <button type="submit">Crea i file</button>
+  </form>
+  <p class="nota">La lettura parte solo se il gestionale non è sotto sforzo e la pagina si aggiorna da sola.</p>
+</div>
+
+{% elif fase == 'attesa' %}
+<div class="riquadro">
+  <h2>{{ 'In coda' if st.fase == 'in coda' else 'Elaborazione in corso' }}</h2>
+  <p>{{ st.messaggio }}… <span class="nota">({{ trascorsi }} secondi)</span></p>
+  {% if st.fase == 'in coda' %}<p class="nota">Un'altra lettura pesante è in corso: si parte appena finisce.</p>{% endif %}
+  <p class="nota">La pagina si aggiorna da sola. Si può anche chiudere e tornare più tardi dallo stesso indirizzo.</p>
+</div>
+
+{% elif fase == 'fatto' %}
+<div class="riquadro">
+  {% if rp.liste %}
+  <h2>File pronti</h2>
+  <p><a class="bottone" href="{{ url_for('liste_prelievo.scarica', token=token) }}">Scarica lo zip dei file .atecodtag</a></p>
+  {% else %}
+  <h2>Nessuna lista da prelevare</h2>
+  {% endif %}
+  <table class="dati">
+    <tr><th>Liste lette</th><td>{{ rp.quando }} ({{ rp.secondi }} secondi)</td></tr>
+    <tr><th>Righe</th><td>{{ '{:,}'.format(rp.righe).replace(',', '.') }}</td></tr>
+  </table>
+  {% for av in rp.avvisi %}<div class="avviso">{{ av }}</div>{% endfor %}
+  {% if rp.liste %}
+  <table class="dati">
+    <tr><th>File</th><th>Righe</th><th>Pezzi</th></tr>
+    {% for nome, righe, pezzi in rp.liste %}<tr><td>{{ nome }}</td><td>{{ righe }}</td><td>{{ pezzi }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  <p class="nota">Lo zip resta scaricabile per 4 ore. <a href="{{ url_for('liste_prelievo.pagina') }}">Crea di nuovo i file</a></p>
+</div>
+{% endif %}
+{% endblock %}
