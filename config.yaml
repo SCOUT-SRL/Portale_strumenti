@@ -68,6 +68,24 @@ strumenti:
     reparti: [distribuzione]
     gruppi: []
     utenti: []
+  fogli_per_negozio:                  # usata da Bolla, Visani, Mosca
+    reparti: [distribuzione]
+    gruppi: []
+    utenti: []
+    nomi_negozi:                      # nome scritto nella lista -> nome del negozio (maiuscole indifferenti);
+      REGGIOEMILIA: REGGIO EMILIA     # elenco della macro, da aggiornare quando cambiano i negozi.
+      REGGIO: REGGIO EMILIA           # Si applica al riavvio del portale.
+      CAGLIARI2: CAGLIARI
+      IMOLA2: IMOLA
+      LIVORNO2: LIVORNO
+      LUCCA2: LUCCA
+      PARMA2: PARMA
+      PERUGIA2: PERUGIA
+      PIACENZA2: PIACENZA
+      PISA2: PISA
+      PISTOIA2: PISTOIA
+      PONTEDERA2: PONTEDERA
+      SIENA2: SIENA
   etichette_ubicazioni:               # usata dai profili condivisi Logistica, marca, marca2
     reparti: [logistica, ordini_marca]
     gruppi: []

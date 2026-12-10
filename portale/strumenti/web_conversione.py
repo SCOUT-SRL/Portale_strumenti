@@ -50,7 +50,7 @@ def crea_blueprint(id_strumento: str, prefisso: str, titolo: str, spiegazione: l
         token = p["lavori"].nuovo(session["login"], id_strumento, f.filename, contenuto)
         p["lavori"].salva_risultato(token, risultato)
         p["registro"].scrivi(session["login"], id_strumento, f.filename, "ok",
-                             f"{esito.righe} {'foto' if getattr(esito, 'voci', None) else 'righe'}",
+                             f"{esito.righe} {getattr(esito, 'unita', None) or ('foto' if getattr(esito, 'voci', None) else 'righe')}",
                              time.monotonic() - inizio)
         return render_template("strumenti/conversione.html", fase="fatto", token=token, file=f.filename,
                                esito=esito, **contesto)

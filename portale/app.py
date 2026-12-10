@@ -19,7 +19,7 @@ from portale.lavori import Lavori
 from portale.permessi import Permessi, Strumento
 from portale.registro import Registro
 
-VERSIONE = "0.7.0"
+VERSIONE = "0.8.0"
 
 STRUMENTI = [
     Strumento("info_articoli_foto", "Info articoli e foto",
@@ -50,6 +50,9 @@ STRUMENTI = [
     Strumento("spostamenti", "Spostamenti tra negozi",
               "Dal report Soldout prepara il prospetto degli spostamenti; dal prospetto compilato crea il file con "
               "un foglio per negozio che spedisce.", "spostamenti.pagina"),
+    Strumento("fogli_per_negozio", "Fogli per negozio",
+              "Divide una lista in un foglio per ogni negozio della colonna DA, con le foto, e sistema i nomi dei "
+              "negozi nelle colonne Da e A.", "fogli_per_negozio.pagina"),
 ]
 
 
@@ -179,6 +182,22 @@ def _registra_conversioni(app) -> None:
          "gestionale: non serve più <i>C:\\Distribuzione\\TabelleTaglie.xls</i>."],
         ".xlsx,.xlsm,.xls", _atecodtag, at.nome_zip, mimetype="application/zip", bottone="Crea i file",
         scarica_testo="Scarica lo zip dei file .atecodtag"))
+    from portale.strumenti import fogli_per_negozio as fpn
+    regola_fpn = (app.extensions["portale"]["cfg"].get("strumenti") or {}).get("fogli_per_negozio") or {}
+    nomi_fpn = fpn.prepara_nomi(regola_fpn.get("nomi_negozi"))
+
+    def _fogli_per_negozio(contenuto, nome_file):
+        return fpn.elabora(contenuto, nome_file, nomi_fpn)
+
+    app.register_blueprint(crea_blueprint(
+        "fogli_per_negozio", "/strumenti/fogli-per-negozio", "Fogli per negozio",
+        ["Carica il file con la lista: nel foglio attivo, intestazioni in riga 1 con le colonne <b>DA</b> e <b>A</b> "
+         "(e, se c'è, <b>FOTO</b>).",
+         "Come la macro <i>CreaFogliPerNegozio</i>: i nomi dei negozi nelle colonne Da e A diventano maiuscoli e "
+         "senza spazi in più (REGGIO → REGGIO EMILIA, PISA2 → PISA, IMOLA2 → IMOLA…), poi per ogni negozio della "
+         "colonna DA si aggiunge un foglio con le sue righe e le foto. Si scarica il file completo."],
+        ".xlsx,.xlsm,.xls", _fogli_per_negozio, fpn.nome_risultato, bottone="Crea i fogli",
+        scarica_testo="Scarica il file con i fogli per negozio"))
     from portale.strumenti import esporta_foto as ef
     app.register_blueprint(crea_blueprint(
         "esporta_foto", "/strumenti/esporta-foto", "Esporta foto da ordine",

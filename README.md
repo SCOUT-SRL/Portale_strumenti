@@ -44,6 +44,7 @@ file, con che esito e in quanto tempo.
 | File .atecodtag per negozio | Crea_file_atecodtag | Ordini marca, Distribuzione | 0.5.0, da provare |
 | Liste di prelievo per zona | Liste_di_prelievo_splittate (Marcello Marangoni) | Logistica | 0.6.0, vista mai eseguita: da provare |
 | Etichette ubicazioni | Creazione_file_Ubicazioni (profili Logistica, marca, marca2) | Logistica, Ordini marca | 0.6.0, da provare |
+| Fogli per negozio | CreaFogliPerNegozio_ver_2e0 (Bolla, Visani, Mosca) | Distribuzione | 0.8.0, confrontato con la macro vera |
 | Spostamenti tra negozi (fase 1 e 2) | Spostamento_PreparazioneProspetto_ver_1e2, Spostamenti_genera_file (Bolla, La Valle, Visani, Mosca, Costella) | Distribuzione | 0.7.0, confrontato con la macro vera |
 
 ### Info articoli e foto
@@ -261,10 +262,30 @@ Comportamenti della macro mantenuti da sapere: i negozi senza fascia hanno Fasce
 venduto; le righe di esistenza senza la riga di venduto hanno Venduto #N/D e vanno in cima (decrescente: errori prima).
 Da verificare: nel file fasce c'è "UDINE2", in anagrafica il negozio è "UDINE 2" (non comparirebbe con la fascia).
 
+### Fogli per negozio
+
+`fogli_per_negozio.py` (pagina "carica e scarica" di `web_conversione.py`). Sul foglio attivo: nomi nelle colonne
+"Da" e "A" senza spazi ai lati, in maiuscolo e con le sostituzioni della macro (REGGIOEMILIA/REGGIO → REGGIO EMILIA,
+CAGLIARI2, IMOLA2, LIVORNO2, LUCCA2, PARMA2, PERUGIA2, PIACENZA2, PISA2, PISTOIA2, PONTEDERA2, SIENA2 → senza il 2).
+L'elenco delle sostituzioni sta in `config.yaml` (`strumenti.fogli_per_negozio.nomi_negozi`, nome scritto → nome del
+negozio, maiuscole indifferenti; vale dal riavvio del portale): si aggiorna lì quando cambiano i negozi, senza
+toccare il codice. Se la voce manca si usa l'elenco della macro (`NOMI` nel modulo). Poi per ogni negozio della colonna DA, nell'ordine in cui compare, un foglio in fondo al file (rifatto se c'era già)
+con la riga 1 e le sue righe, formati, altezze e **foto**; larghezze adattate al testo, colonna FOTO larga come nel
+foglio di partenza; filtro tolto dal foglio di partenza. Si scarica il file con lo stesso nome.
+
+**Verifica del 10/12/2026 con la macro vera** (Excel via COM su un file di prova con 18 righe, 15 foto, nomi da
+sistemare, una formula e il filtro; nessun file vero con la colonna DA compilata: `SPOSTAMENTO+RICHIESTE WEEK 29.xlsx`
+ne ha una sola): fogli, ordine, valori, nomi sistemati, foto e loro posizione, larghezza FOTO, altezze, filtro
+**uguali**. Come Excel, le formule delle righe non vicine diventano valori (copia di righe filtrate), quelle di un
+blocco unico restano formule adattate. Le larghezze "adattate" sono una stima dal testo (entro un carattere da Excel).
+
+Differenze volute: nome di negozio non valido come nome di foglio sistemato e segnalato (la macro si fermava con un
+errore); il foglio di partenza non si cancella anche se ha il nome di un negozio.
+
 ## Test
 
 ```powershell
-python -m pytest -q             # veloci, dati finti (166 test; in tests/dati file salvati da Excel:
+python -m pytest -q             # veloci, dati finti (177 test; in tests/dati file salvati da Excel:
                                 # elenco_97.xls e oggetti_excel.xlsx con foto ritagliata, grafico, casella di testo)
 python -m pytest -q --db        # più le letture vere dal gestionale, sola lettura e leggere (9 test:
                                 # le viste pesanti di capienza e liste NON si eseguono, solo i metadati;
