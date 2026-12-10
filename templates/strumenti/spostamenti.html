@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block titolo %}Spostamenti tra negozi{% endblock %}
+{% block contenuto %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › Spostamenti tra negozi</p>
+<h1>Spostamenti tra negozi</h1>
+
+{% if fatto %}
+<div class="riquadro">
+  <h2>Fase {{ fatto }} fatta: {{ file }}</h2>
+  <p><a class="bottone" href="{{ url_for('spostamenti.scarica', fase=fatto, token=token) }}">Scarica {{ nome }}</a></p>
+  <table class="dati">
+    {% for etichetta, valore in esito.voci %}<tr><th>{{ etichetta }}</th><td>{{ valore }}</td></tr>{% endfor %}
+  </table>
+  {% for av in esito.avvisi %}<div class="avviso">{{ av }}</div>{% endfor %}
+  {% if fatto == 1 %}
+  <p class="nota">Nel prospetto compila la colonna <b>A Negozio</b> sulle righe dei negozi che spediscono e, per una
+  spedizione parziale, riduci la <b>Disponibilità</b> alla quantità da spedire. Poi caricalo nella fase 2.</p>
+  {% endif %}
+  <p class="nota">Il file resta scaricabile per 4 ore.</p>
+</div>
+{% endif %}
+
+<div class="riquadro">
+  <h2>Fase 1 — Prospetto da compilare</h2>
+  {% if errore1 %}<div class="avviso errore">{{ errore1 }}</div>{% endif %}
+  <p>Carica il report <b>Soldout</b> di Atelier (Venduto con Esistenza, doppia griglia, scelta colonna inferiore su
+  griglia taglie). Va bene anche il report con le taglie su più righe sopra l'intestazione.</p>
+  <p>Come la macro <i>Spostamento_PreparazioneProspetto</i>: tolti i negozi di servizio e chiusi, per ogni
+  ModelloVariante i negozi ordinati per venduto e fascia, con le aree Disponibilità, Scenario, Da Spedire e Da Ricevere.</p>
+  <form method="post" action="{{ url_for('spostamenti.prepara') }}" enctype="multipart/form-data">
+    <table class="dati modulo">
+      <tr><th>Report Soldout</th><td><input type="file" name="file" accept=".xlsx,.xlsm,.xls" required></td></tr>
+      <tr><th>Fasce in uso</th><td>{{ fasce.file }}: {{ fasce.negozi }} negozi, {{ fasce.origine }}
+        · <a href="{{ url_for('spostamenti.scarica_fasce') }}">scarica</a></td></tr>
+      <tr><th>Nuovo FasceNegozi<br><span class="nota">solo se le fasce cambiano</span></th>
+        <td><input type="file" name="fasce" accept=".xlsx,.xlsm,.xls">
+        <span class="nota">Negozio in colonna A, fascia in colonna B. Diventa il file in uso per tutti.</span></td></tr>
+    </table>
+    <button type="submit">Prepara il prospetto</button>
+  </form>
+</div>
+
+<div class="riquadro">
+  <h2>Fase 2 — File degli spostamenti</h2>
+  {% if errore2 %}<div class="avviso errore">{{ errore2 }}</div>{% endif %}
+  <p>Carica il prospetto compilato. Come la macro <i>Spostamenti_genera_file</i>: si controlla la colonna
+  <b>A Negozio</b> e si scarica <b>Riepiloghi_Spostamenti.xlsx</b>, con un foglio per ogni negozio che spedisce e le
+  righe da spedire ordinate per destinazione.</p>
+  <form method="post" action="{{ url_for('spostamenti.genera') }}" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx,.xlsm" required>
+    <button type="submit">Crea il file degli spostamenti</button>
+  </form>
+  <p class="nota">I file caricati non vengono modificati.</p>
+</div>
+{% endblock %}

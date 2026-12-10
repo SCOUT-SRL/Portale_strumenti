@@ -19,7 +19,7 @@ from portale.lavori import Lavori
 from portale.permessi import Permessi, Strumento
 from portale.registro import Registro
 
-VERSIONE = "0.6.0"
+VERSIONE = "0.7.0"
 
 STRUMENTI = [
     Strumento("info_articoli_foto", "Info articoli e foto",
@@ -47,6 +47,9 @@ STRUMENTI = [
     Strumento("etichette_ubicazioni", "Etichette ubicazioni",
               "Da corsia, posti pallet, semipallet e piani crea il CSV delle etichette di ubicazione.",
               "etichette_ubicazioni.pagina"),
+    Strumento("spostamenti", "Spostamenti tra negozi",
+              "Dal report Soldout prepara il prospetto degli spostamenti; dal prospetto compilato crea il file con "
+              "un foglio per negozio che spedisce.", "spostamenti.pagina"),
 ]
 
 
@@ -131,6 +134,8 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None
     app.register_blueprint(bp_capienza)
     app.register_blueprint(bp_liste)
     app.register_blueprint(bp_etichette)
+    from portale.strumenti.web_spostamenti import bp as bp_spostamenti
+    app.register_blueprint(bp_spostamenti)
     _registra_conversioni(app)
     return app
 

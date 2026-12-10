@@ -64,6 +64,10 @@ strumenti:
     reparti: [logistica]
     gruppi: []
     utenti: []
+  spostamenti:                        # usate da Bolla, La Valle, Visani, Mosca, Costella
+    reparti: [distribuzione]
+    gruppi: []
+    utenti: []
   etichette_ubicazioni:               # usata dai profili condivisi Logistica, marca, marca2
     reparti: [logistica, ordini_marca]
     gruppi: []

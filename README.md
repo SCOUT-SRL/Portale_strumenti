@@ -44,6 +44,7 @@ file, con che esito e in quanto tempo.
 | File .atecodtag per negozio | Crea_file_atecodtag | Ordini marca, Distribuzione | 0.5.0, da provare |
 | Liste di prelievo per zona | Liste_di_prelievo_splittate (Marcello Marangoni) | Logistica | 0.6.0, vista mai eseguita: da provare |
 | Etichette ubicazioni | Creazione_file_Ubicazioni (profili Logistica, marca, marca2) | Logistica, Ordini marca | 0.6.0, da provare |
+| Spostamenti tra negozi (fase 1 e 2) | Spostamento_PreparazioneProspetto_ver_1e2, Spostamenti_genera_file (Bolla, La Valle, Visani, Mosca, Costella) | Distribuzione | 0.7.0, confrontato con la macro vera |
 
 ### Info articoli e foto
 
@@ -207,10 +208,63 @@ posto pallet tutti i semipallet e tutti i piani (come la macro). CSV identico a 
 "da" non oltre "a" (la macro creava un file vuoto), semipallet A/B anche per il "da". Nessuna lettura dal
 gestionale.
 
+### Spostamenti tra negozi
+
+`spostamenti.py` + `web_spostamenti.py` (+ `portale/ordina_excel.py`, ordinamento come Excel). Una pagina con le due
+fasi della procedura del componente `Macro_marca.xlam` (codice letto dalla copia dell'utente, uguale per righe a
+quella dei colleghi):
+
+- **Fase 1** (Spostamento_PreparazioneProspetto_ver_1e2, 1.2 del 01/10/2025): report Soldout "Venduto con Esistenza"
+  (anche il Sellout con Acquisito/Venduto/Esistenza, e il report "ori" con le taglie su più righe sopra l'intestazione,
+  che si uniscono come faceva a mano l'operatore) + **FasceNegozi in uso** → `<report>_lavorato.xlsx`:
+  negozi dell'elenco della macro tolti, CENTERGROSS → Z_CENTERGROSS con venduto negativo, ordine Brand / ModelloVariante /
+  Venduto decrescente / Fascia, subtotali per ModelloVariante, aree Esistenze, Disponibilità (da modificare), Scenario,
+  Da Spedire, Da Ricevere con le stesse formattazioni; Foglio2 con le righe di venduto.
+- **Fase 2** (Spostamenti_genera_file): prospetto compilato → `Riepiloghi_Spostamenti.xlsx`, un foglio per negozio che
+  spedisce (ordine alfabetico), righe con "A Negozio" e quantità > 0 ordinate per destinazione, colonna `ta`
+  (Parziale / ***) se presente.
+
+**Verifica del 10/12/2026 con la macro vera** (Excel via COM, `Macro_marca.xlam` in copia, messaggi chiusi in automatico;
+file temporanei della macro in C:\Distribuzione tolti subito): su due report reali (Led "Venduto con Esistenza", 253
+righe; Sellout tutti i negozi, 6.732 righe, 52 negozi) il prospetto del portale, ricalcolato da Excel, è **uguale cella
+per cella** a quello della macro, anche dopo le stesse modifiche (A Negozio, disponibilità ridotta, negozio uguale a se
+stesso); i Riepiloghi della fase 2 sono **uguali** (fogli, ordine, righe, formati). Tempi: macro 3½ minuti sul Sellout,
+portale 7 secondi.
+
+Differenze volute:
+- la macro non scrive le formule di **Da Ricevere sulla seconda riga del primo ModelloVariante** (formula copiata dalla
+  riga 2 e poi dalla 4: difetto); il portale le scrive su tutte le righe;
+- Fasce, Prima riga e Ultima Riga scritte come valori (la macro lasciava il collegamento a
+  C:\Distribuzione\FasceNegozi.xlsx e le formule); Scenario e Da Ricevere con gli intervalli del gruppo scritti
+  direttamente invece di INDIRETTO/SCARTO (stessi risultati verificati, Excel molto più veloce);
+- formattazione condizionale della Disponibilità solo sulle righe dei negozi (nella macro anche sui subtotali, con una
+  regola "nessun colore" che la annullava);
+- fase 2: tutti gli errori della colonna "A Negozio" elencati insieme (la macro si fermava al primo); il valore
+  "Da Spedire" si legge dalla cella (se scritto a mano) o si ricalcola dalla Disponibilità se il file non è stato
+  salvato da Excel; niente file di log dei tempi in C:\Distribuzione.
+
+**FasceNegozi** (decisione utente 10/12/2026): predefinito `risorse/FasceNegozi.xlsx`, copia di
+C:\Distribuzione\FasceNegozi.xlsx dal PC CBOLLA-PORT (07/09/2026, 66 negozi: la più aggiornata; la copia del PC
+gvalente era del 2023, senza LECCE/PRATO/TERNI/CADRIANO/CASTELGUELFO2 e con 10 fasce diverse). Se l'operatore carica un
+file nuovo, quello diventa il file in uso **per tutti** (`data/fasce_negozi/`; la pagina mostra "<utente> importato
+il <data>", per il predefinito "gvalente importato il 10/12/2026"; scaricabile dalla pagina); altrimenti si usa quello
+in uso. Il file si legge dal foglio Foglio1 o, se manca, dal primo foglio (quello di
+CBOLLA-PORT ha solo "Foglio2": con la macro, che cerca Foglio1, il collegamento non avrebbe trovato le fasce).
+Nel gestionale `Negozi.NE_CLASSERIASSORTIMENTO` coincide con la copia 2023 solo per 46 negozi su 66: non usato.
+
+**Proposte accettate il 10/12/2026**: report "ori" accettato (intestazioni unite dall'alto in basso; verificato: dal
+`Led_Venduto con Esistenza_ori.xlsx` originale esce lo stesso prospetto del file sistemato a mano); nella fase 2 un nome
+in "A Negozio" che differisce solo per maiuscole/minuscole (o spazi) da un solo negozio della colonna Negozio si
+corregge da solo, con l'elenco delle correzioni (la macro si fermava con un errore).
+
+Comportamenti della macro mantenuti da sapere: i negozi senza fascia hanno Fasce #N/D e vanno in fondo a parità di
+venduto; le righe di esistenza senza la riga di venduto hanno Venduto #N/D e vanno in cima (decrescente: errori prima).
+Da verificare: nel file fasce c'è "UDINE2", in anagrafica il negozio è "UDINE 2" (non comparirebbe con la fascia).
+
 ## Test
 
 ```powershell
-python -m pytest -q             # veloci, dati finti (140 test; in tests/dati file salvati da Excel:
+python -m pytest -q             # veloci, dati finti (166 test; in tests/dati file salvati da Excel:
                                 # elenco_97.xls e oggetti_excel.xlsx con foto ritagliata, grafico, casella di testo)
 python -m pytest -q --db        # più le letture vere dal gestionale, sola lettura e leggere (9 test:
                                 # le viste pesanti di capienza e liste NON si eseguono, solo i metadati;
