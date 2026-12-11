@@ -14,8 +14,8 @@ Verifica del 10/12/2026: stessi passi fatti fare a Excel via COM su un file di p
 accentati e €, virgolette, zeri davanti, righe finali. Da PowerShell Excel salva però all'italiana (virgola
 decimale, VERO, separatore ;) anche con Local:=False: per numeri decimali, VERO/FALSO e testi con la virgola vale il
 formato americano che Microsoft documenta per le macro (SaveAs senza Local), non verificato con la macro stessa,
-che scrive solo in C:\\AT98\\Import (intoccabile). Un codice numerico di più di 11 cifre esce come 8.00123E+12, come
-nella macro: si segnala.
+che scrive solo in C:\\AT98\\Import (intoccabile). Differenza voluta (11/12/2026): un codice numerico intero di più di
+11 cifre (EAN scritto come numero) si scrive per intero; la macro lo scriveva come 8.00123E+12. Si segnala.
 """
 
 from __future__ import annotations
@@ -63,9 +63,19 @@ def generale(v) -> str:
     return ("-" if v < 0 else "") + t
 
 
+def lungo_intero(v) -> bool:
+    """Numero intero di più di 11 cifre (un EAN scritto come numero): Excel lo scriverebbe come 8.00123E+12."""
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and float(v).is_integer() \
+        and len(str(abs(int(v)))) > 11
+
+
 def _numero(v, formato: str):
-    """Testo del numero come lo scrive il CSV di Excel salvato da una macro (formato americano)."""
+    """Testo del numero come lo scrive il CSV di Excel salvato da una macro (formato americano).
+    Differenza voluta: gli interi lunghi (EAN) si scrivono per intero, la macro li scriveva come 8.00123E+12
+    e Atelier non li riconosceva (proposta accettata l'11/12/2026)."""
     f = (formato or "General").strip()
+    if lungo_intero(v) and not _DECIMALI.match(f):
+        return str(int(v))
     if _ZERI.match(f):                                       # "0", "000000": intero con zeri davanti
         return str(round(v)).zfill(len(f)) if v >= 0 else "-" + str(round(-v)).zfill(len(f))
     if _DECIMALI.match(f):                                   # "0.00"
@@ -100,15 +110,18 @@ def elabora(contenuto: bytes, nome_file: str) -> tuple[bytes, Esito]:
     ws = wb.active
     esito = Esito()
     colonne = [1] + list(range(ULTIMA_TOLTA + 1, ws.max_column + 1))
-    righe, non_gestiti, oltre, troncati = [], 0, 0, []
+    righe, non_gestiti, oltre, interi, imprecisi = [], 0, 0, [], []
     for r in range(2, ws.max_row + 1):                       # la riga 1 si toglie
         campi = []
         for c in colonne:
             t, strano = testo_cella(ws.cell(r, c))
             non_gestiti += strano
             oltre += c > 1 and t != ""
-            if "E+" in t and isinstance(ws.cell(r, c).value, (int, float)):
-                troncati.append(f"riga {r}")
+            v = ws.cell(r, c).value
+            if lungo_intero(v):
+                interi.append(f"riga {r}")
+                if len(t) > 15:                              # oltre 15 cifre Excel ha già perso le ultime
+                    imprecisi.append(f"riga {r}")
             campi.append(t)
         righe.append(campi)
     while righe and not any(righe[-1]):                      # come Excel: niente righe vuote in fondo
@@ -133,10 +146,14 @@ def elabora(contenuto: bytes, nome_file: str) -> tuple[bytes, Esito]:
     if non_gestiti:
         esito.avvisi.append(f"{non_gestiti} date o numeri con un formato particolare (scritti in formato "
                             "generale): controllare che i codici siano giusti.")
-    if troncati:
-        esito.avvisi.append(f"{len(troncati)} codici numerici con più di 11 cifre scritti come 8.00123E+12, come "
-                            "faceva la macro: così Atelier non li riconosce. Nel file di partenza vanno scritti come "
-                            "testo (formato Testo o apostrofo davanti). " + ", ".join(troncati[:15]))
+    if interi:
+        esito.avvisi.append(f"{len(interi)} codici numerici con più di 11 cifre (EAN scritti come numero) scritti per "
+                            "intero: la macro li scriveva come 8.00123E+12 e Atelier non li riconosceva. "
+                            + ", ".join(interi[:15]))
+    if imprecisi:
+        esito.avvisi.append(f"{len(imprecisi)} codici numerici con più di 15 cifre: Excel ne ha già perso le ultime "
+                            "cifre quando sono stati scritti come numero. Vanno riscritti come testo nel file di "
+                            "partenza. " + ", ".join(imprecisi[:15]))
     if persi:
         esito.avvisi.append(f"{persi} caratteri non scrivibili nel file (fuori dal set Windows) sostituiti con '?', "
                             "come in Excel.")

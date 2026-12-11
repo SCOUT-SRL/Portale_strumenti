@@ -17,9 +17,10 @@ from portale import accesso
 from portale.attivita import Attivita
 from portale.lavori import Lavori
 from portale.permessi import Permessi, Strumento
+from portale.archivio_permessi import ArchivioPermessi
 from portale.registro import Registro
 
-VERSIONE = "0.9.0"
+VERSIONE = "0.10.0"
 
 STRUMENTI = [
     Strumento("info_articoli_foto", "Info articoli e foto",
@@ -72,9 +73,10 @@ def _chiave_sessione(cartella: Path) -> bytes:
     return f.read_bytes()
 
 
-def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None) -> Flask:
+def crea_app(cfg: dict, fonte, riconosci=None, verifica_utente=None, sorveglianza=None) -> Flask:
     """`cfg`: configurazione (config.yaml + shared). `fonte`: letture dal gestionale (FonteGestionale o finta).
-    `sorveglianza`: controllo del carico del gestionale per le letture pesanti (portale/carico.py)."""
+    `sorveglianza`: controllo del carico del gestionale per le letture pesanti (portale/carico.py).
+    `riconosci`/`verifica_utente`: al posto di Negotiate e di AD nei test (vedi accesso.installa)."""
     base = Path(__file__).resolve().parent.parent
     app = Flask(__name__, template_folder=str(base / "templates"), static_folder=str(base / "static"))
     dati = Path(cfg.get("dati") or base / "data")
@@ -86,17 +88,26 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None
     app.config["MAX_CONTENT_LENGTH"] = int(cfg.get("web", {}).get("max_mb", 50)) * 1024 * 1024
 
     acc = cfg.get("accesso") or {}
+    dominio = acc.get("dominio", "SCOUT")
+    registro = Registro(dati / "portale.sqlite")
+    archivio = ArchivioPermessi(dati / "permessi.json", cfg, STRUMENTI, registro, dominio)
+
+    def ricarica_permessi() -> None:
+        app.extensions["portale"]["permessi"] = Permessi(archivio.configurazione(), STRUMENTI)
+
     app.extensions["portale"] = dict(
-        permessi=Permessi(dict(amministratori=acc.get("amministratori"), reparti=cfg.get("reparti"),
-                               strumenti=cfg.get("strumenti")), STRUMENTI),
-        registro=Registro(dati / "portale.sqlite"),
+        permessi=Permessi(archivio.configurazione(), STRUMENTI),
+        archivio_permessi=archivio,
+        ricarica_permessi=ricarica_permessi,
+        strumenti=STRUMENTI,
+        registro=registro,
         lavori=Lavori(dati / "lavori"),
         attivita=Attivita(),
         fonte=fonte,
         sorveglianza=sorveglianza,
         cfg=cfg,
     )
-    accesso.installa(app, acc.get("dominio", "SCOUT"), riconosci=riconosci, gruppi_di=gruppi_di)
+    accesso.installa(app, dominio, riconosci=riconosci, verifica_utente=verifica_utente)
 
     @app.context_processor
     def _comuni():
@@ -114,14 +125,13 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None
     @app.get("/")
     def home():
         p = app.extensions["portale"]["permessi"]
-        return render_template("home.html", reparti=p.home(session["login"], session.get("gruppi")))
+        return render_template("home.html", reparti=p.home(session["login"]))
 
     @app.get("/registro")
     def registro():
         if not app.extensions["portale"]["permessi"].amministratore(session.get("login")):
             abort(403)
-        return render_template("registro.html", righe=app.extensions["portale"]["registro"].ultimi(),
-                               gruppi=session.get("gruppi"))
+        return render_template("registro.html", righe=app.extensions["portale"]["registro"].ultimi())
 
     @app.errorhandler(403)
     def _vietato(_e):
@@ -151,6 +161,8 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None
     from portale.strumenti.web_prospetto_saldi import bp as bp_saldi
     app.register_blueprint(bp_saldi)
     _registra_conversioni(app)
+    from portale.amministrazione import bp as bp_admin
+    app.register_blueprint(bp_admin)
     return app
 
 
@@ -243,5 +255,5 @@ def puo_usare(id_strumento: str) -> None:
     """Da chiamare all'inizio di ogni pagina di uno strumento: 403 se l'utente non è abilitato."""
     from flask import current_app
     p = current_app.extensions["portale"]["permessi"]
-    if not p.puo_usare(session.get("login"), session.get("gruppi"), id_strumento):
+    if not p.puo_usare(session.get("login"), id_strumento):
         abort(403)

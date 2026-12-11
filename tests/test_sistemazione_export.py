@@ -138,8 +138,7 @@ CFG = {"accesso": {"dominio": "SCOUT", "amministratori": []},
 
 @pytest.fixture
 def client(tmp_path):
-    app = crea_app(dict(CFG, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: [])
+    app = crea_app(dict(CFG, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"))
     app.config["TESTING"] = True
 
     def _c(login):

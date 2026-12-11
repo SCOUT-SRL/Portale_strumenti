@@ -8,7 +8,7 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
-from conftest import FonteFinta
+from conftest import con_gruppi, FonteFinta
 from portale.app import crea_app
 from portale.file_excel import ErroreFile
 from portale.strumenti import atecodtag as at
@@ -169,7 +169,7 @@ def test_pagine(tmp_path):
            "reparti": [{"id": "ordini_marca", "nome": "Ordini marca", "gruppi": ["G"]}],
            "strumenti": {"riepilogo_ordine": {"reparti": ["ordini_marca"]}, "atecodtag": {"reparti": ["ordini_marca"]}}}
     fonte = FonteFinta()
-    app = crea_app(cfg, fonte, riconosci=lambda r: r.headers.get("X-Utente"), gruppi_di=lambda l: ["G"])
+    app = crea_app(con_gruppi(cfg, {"cbolla": ["G"]}), fonte, riconosci=lambda r: r.headers.get("X-Utente"))
     c = app.test_client()
     c.environ_base["HTTP_X_UTENTE"] = "SCOUT\\cbolla"
     r = c.post("/strumenti/atecodtag/elabora", data={"file": (io.BytesIO(file_riepilogo(RIGHE)), "Redist.xlsx")},

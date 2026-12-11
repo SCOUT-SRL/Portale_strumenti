@@ -6,7 +6,7 @@ import re
 import pytest
 from openpyxl import load_workbook
 
-from conftest import FonteFinta, articolo, xlsx
+from conftest import con_gruppi, FonteFinta, articolo, xlsx
 from portale.accesso import login_da_principal
 from portale.app import STRUMENTI, crea_app
 from portale.permessi import Permessi
@@ -25,10 +25,9 @@ GRUPPI = {"capo": [], "prod": ["Domain Users", "portale_prodotto"], "logi": ["Po
 @pytest.fixture
 def crea(tmp_path):
     def _crea(fonte=None):
-        cfg = dict(CFG, dati=str(tmp_path / "data"))
+        cfg = con_gruppi(dict(CFG, dati=str(tmp_path / "data")), GRUPPI)
         app = crea_app(cfg, fonte or FonteFinta({"M1AA": articolo("M1", "AA")}),
-                       riconosci=lambda req: req.headers.get("X-Utente"),
-                       gruppi_di=lambda login: GRUPPI.get(login, []))
+                       riconosci=lambda req: req.headers.get("X-Utente"))
         app.config["TESTING"] = True
         return app
     return _crea
@@ -50,16 +49,19 @@ def test_login_da_principal():
 
 
 def test_permessi():
-    p = Permessi(dict(amministratori=["capo"], reparti=CFG["reparti"], strumenti=CFG["strumenti"]), STRUMENTI)
-    assert p.puo_usare("capo", [], "info_articoli_foto")                       # amministratore
-    assert p.puo_usare("prod", GRUPPI["prod"], "info_articoli_foto")           # gruppo del reparto (maiuscole)
-    assert p.puo_usare("spec", GRUPPI["spec"], "info_articoli_foto")           # gruppo dello strumento
-    assert p.puo_usare("OSPITE", [], "info_articoli_foto")                     # utente dello strumento
-    assert not p.puo_usare("logi", GRUPPI["logi"], "info_articoli_foto")       # altro reparto
-    assert not p.puo_usare("nessuno", GRUPPI["nessuno"], "info_articoli_foto")
-    assert not p.puo_usare("capo", [], "inesistente")
-    assert [r for r, _ in p.home("prod", GRUPPI["prod"])] == ["Prodotto"]
-    assert p.home("logi", GRUPPI["logi"]) == []
+    gruppi = {g: {"membri": m["membri"]} for g, m in con_gruppi({}, GRUPPI)["gruppi_iniziali"].items()}
+    p = Permessi(dict(amministratori=["capo"], gruppi=gruppi, reparti=CFG["reparti"], strumenti=CFG["strumenti"]),
+                 STRUMENTI)
+    assert p.puo_usare("capo", "info_articoli_foto")                           # amministratore
+    assert p.puo_usare("prod", "info_articoli_foto")                           # gruppo del reparto (maiuscole)
+    assert p.puo_usare("spec", "info_articoli_foto")                           # gruppo dello strumento
+    assert p.puo_usare("OSPITE", "info_articoli_foto")                         # utente dello strumento
+    assert not p.puo_usare("logi", "info_articoli_foto")                       # altro reparto
+    assert not p.puo_usare("nessuno", "info_articoli_foto")
+    assert not p.puo_usare("capo", "inesistente")
+    assert [r for r, _ in p.home("prod")] == ["Prodotto"]
+    assert p.home("logi") == []
+    assert p.gruppi_di("PROD") == ["Domain Users", "portale_prodotto"]
 
 
 def test_senza_utente_chiede_negotiate(crea):

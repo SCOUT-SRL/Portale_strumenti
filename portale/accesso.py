@@ -1,12 +1,12 @@
 """
-Accesso con l'utente Windows e gruppi AD
-========================================
+Accesso con l'utente Windows
+============================
 Il browser manda da solo l'utente di dominio (Negotiate: Kerberos dai PC del dominio, NTLM in ripiego)
 ai siti della zona Intranet locale. Sul server il portale gira con l'utente di sistema (LocalSystem):
 Kerberos cifra il ticket con la chiave del computer. Stesso schema provato per Liste residue (11/2026).
 
-I gruppi dell'utente si leggono una volta all'accesso dal controller di dominio (NetUserGetGroups:
-gruppi globali di cui l'utente è membro diretto, nessun gruppo annidato) e restano nella sessione.
+Dall'11/12/2026 i permessi usano i gruppi del portale, non quelli di AD: all'accesso non si legge più niente
+da AD. NetUserGetGroups resta solo per controllare che un login scritto dall'amministratore esista.
 """
 
 from __future__ import annotations
@@ -110,11 +110,27 @@ def negotiate():
     return ctx.client_principal, None
 
 
-def installa(app, dominio: str, riconosci=None, gruppi_di=None):
-    """Controllo davanti a tutte le pagine tranne /salute e /static.
-    `riconosci(request) -> principal` e `gruppi_di(login) -> [gruppi]` sostituiscono, nei test e nella
-    prova sul PC di sviluppo, il giro Negotiate e la lettura da AD."""
-    leggi_gruppi = gruppi_di or (lambda login: gruppi_ad(login, dominio))
+ERRORE_UTENTE_INESISTENTE = 2221           # NERR_UserNotFound
+
+
+def utente_esiste(login: str, dominio: str) -> bool:
+    """L'utente c'è nel dominio? (sola lettura). OSError se il controller di dominio non risponde."""
+    try:
+        gruppi_ad(login, dominio)
+        return True
+    except OSError as e:
+        if f"errore {ERRORE_UTENTE_INESISTENTE}" in str(e):
+            return False
+        raise
+
+
+def installa(app, dominio: str, riconosci=None, verifica_utente=None):
+    """Controllo davanti a tutte le pagine tranne /salute e /static. I permessi non dipendono da AD
+    (gruppi del portale, 11/12/2026): AD serve solo a riconoscere l'utente e a controllare che un login
+    inserito dall'amministratore esista. `riconosci(request) -> principal` e `verifica_utente(login) -> bool`
+    sostituiscono, nei test e nella prova sul PC di sviluppo, il giro Negotiate e la lettura da AD."""
+    app.extensions.setdefault("portale", {})["verifica_utente"] = \
+        verifica_utente or (lambda login: utente_esiste(login, dominio))
 
     @app.before_request
     def _controlla():
@@ -134,12 +150,6 @@ def installa(app, dominio: str, riconosci=None, gruppi_di=None):
         if login is None:
             return _pagina("Accesso non abilitato", f"<p>L'utente <b>{principal}</b> non è del dominio "
                            f"{dominio}.</p>", 403)
-        try:
-            gruppi = leggi_gruppi(login)
-        except OSError as e:
-            app.logger.warning("gruppi AD di %s non letti: %s", login, e)
-            gruppi = []
         session.permanent = True
         session["login"] = login
-        session["gruppi"] = sorted(gruppi, key=str.lower)
         return None

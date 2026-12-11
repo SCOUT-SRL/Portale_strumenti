@@ -5,7 +5,7 @@ import io
 import re
 
 import pytest
-from conftest import FonteFinta
+from conftest import con_gruppi, FonteFinta
 from openpyxl import Workbook, load_workbook
 
 from portale.app import crea_app
@@ -243,8 +243,8 @@ GRUPPI = {"cbolla": ["Portale_Distribuzione"], "altro": []}
 
 @pytest.fixture
 def client(tmp_path):
-    app = crea_app(dict(CFG, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: GRUPPI.get(l, []))
+    app = crea_app(con_gruppi(dict(CFG, dati=str(tmp_path)), GRUPPI), FonteFinta(),
+                   riconosci=lambda r: r.headers.get("X-Utente"))
     app.config["TESTING"] = True
 
     def _c(login):

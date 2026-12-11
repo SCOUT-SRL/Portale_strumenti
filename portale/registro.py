@@ -19,6 +19,16 @@ CREATE TABLE IF NOT EXISTS uso (
     secondi REAL
 );
 CREATE INDEX IF NOT EXISTS ix_uso_quando ON uso(quando);
+CREATE TABLE IF NOT EXISTS modifiche_permessi (
+    id INTEGER PRIMARY KEY,
+    quando TEXT NOT NULL,
+    login TEXT NOT NULL,
+    voce TEXT NOT NULL,           -- 'reparto <id>' | 'strumento <id>'
+    campo TEXT NOT NULL,          -- gruppi | reparti | utenti
+    prima TEXT,
+    dopo TEXT,
+    nota TEXT
+);
 """
 
 
@@ -40,6 +50,18 @@ class Registro:
                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (datetime.now().isoformat(timespec="seconds"), login, strumento, file, esito,
                         dettaglio, secondi))
+
+    def scrivi_modifica(self, login: str, voce: str, campo: str, prima: str, dopo: str, nota: str = "") -> None:
+        with self._lock, self._conn() as cn:
+            cn.execute("INSERT INTO modifiche_permessi (quando, login, voce, campo, prima, dopo, nota) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (datetime.now().isoformat(timespec="seconds"), login, voce, campo, prima, dopo, nota))
+
+    def modifiche(self, quante: int = 100) -> list:
+        with self._conn() as cn:
+            cn.row_factory = sqlite3.Row
+            return [dict(r) for r in cn.execute("SELECT * FROM modifiche_permessi ORDER BY id DESC LIMIT ?",
+                                                (quante,))]
 
     def ultimi(self, quanti: int = 200) -> list:
         with self._conn() as cn:

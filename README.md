@@ -1,6 +1,6 @@
 # Portale strumenti
 
-Strumenti web al posto delle macro Excel dei colleghi, divisi per reparto e visibili in base ai gruppi AD.
+Strumenti web al posto delle macro Excel dei colleghi, divisi per reparto e visibili in base ai gruppi del portale (pagina Permessi).
 Nasce dal censimento delle macro della sede (`Varie/Macro_resoconto_per_postazione`, catalogo del
 01/12/2026): 16 macro da portare nel portale. **Ogni strumento si rifà da zero**, senza appoggiarsi ai
 tool già esistenti che fanno cose simili (decisione del 01/12/2026).
@@ -9,24 +9,55 @@ tool già esistenti che fanno cose simili (decisione del 01/12/2026).
 - Accesso con l'utente Windows (Negotiate/Kerberos, servizio come LocalSystem), nessuna password.
 - Gestionale in **sola lettura** con l'utenza di `shared/secrets.yaml`; nessuna credenziale nel codice.
 
-## Reparti e permessi (`config.yaml`)
+## Reparti, gruppi e permessi (pagina "Permessi")
 
-Uno strumento si vede se l'utente è tra gli `amministratori`, oppure è in un gruppo AD di uno dei
-reparti dello strumento, oppure è in un gruppo/utente indicato per quello strumento.
+**Dall'11/12/2026 (0.10.0) i gruppi sono del portale, scollegati dai gruppi AD** (decisione dell'utente): si creano,
+si riempiono e si assegnano **solo** dalla pagina `/amministrazione` (voce "Permessi", solo amministratori).
+AD serve ancora per riconoscere chi entra (accesso Windows) e per controllare, in sola lettura, che un login
+inserito esista; all'accesso non si legge più nessun gruppo.
 
-| Reparto | Gruppo AD proposto |
-|---|---|
-| Prodotto | `Portale_Prodotto` |
-| Ordini marca | `Portale_Ordini_marca` |
-| Distribuzione e spostamenti | `Portale_Distribuzione` |
-| Visual e negozi | `Portale_Visual` |
-| Logistica | `Portale_Logistica` |
-| B2B | `Portale_B2B` |
-| Amministrazione e e-commerce | `Portale_Amministrazione` |
+Uno strumento lo vede chi:
+- è tra gli **amministratori** (`config.yaml` → `accesso.amministratori`: vedono tutto);
+- è in un **gruppo assegnato a uno dei reparti** dello strumento;
+- è in un **gruppo assegnato allo strumento**, o tra i suoi **utenti**.
 
-I gruppi li crea l'IT. Si leggono all'accesso (NetUserGetGroups sul controller di dominio): contano
-i **membri diretti**, i gruppi annidati non si leggono. Dopo una modifica dei gruppi l'utente la vede
-alla sessione successiva (chiudendo il browser, o al più dopo 10 ore).
+Lo strumento compare nella pagina iniziale nelle sue **sezioni** (reparti), scelte nella pagina (almeno una).
+
+Nella pagina:
+- **Prova utente**: un nome di accesso → i suoi gruppi del portale, gli strumenti che vede e **perché**, e se esiste
+  in AD. Sola lettura.
+- **Gruppi**: crea, rinomina (il nome cambia anche in reparti e strumenti), descrizione, membri, elimina. Un gruppo
+  usato si elimina solo confermando: viene tolto anche da reparti e strumenti.
+- **Reparti**: i gruppi di ogni reparto.
+- **Strumenti**: reparti, sezioni, gruppi e utenti di ogni strumento.
+- **Storico**: ogni modifica con chi, quando, prima e dopo (tabella `modifiche_permessi` di `portale.sqlite`).
+- **Esporta / importa**: copia di sicurezza in .json; importare sostituisce tutto, dopo un controllo del file.
+
+Controlli: un utente **nuovo** (membro o abilitato) deve esistere nel dominio, altrimenti non si salva niente;
+se il controller di dominio non risponde si riprova più tardi. Utenti scritti anche come `SCOUT\Nome` o
+`nome@dominio`: si salvano come nome di accesso minuscolo. Le modifiche valgono subito. I moduli portano un codice
+legato alla sessione (un'altra pagina non può cambiare i permessi al posto dell'amministratore).
+
+**Dove stanno i dati**: `data\permessi.json` (la pubblicazione non tocca `data\`). Al **primo avvio**, se il file non
+c'è, si riempie da `config.yaml` (`gruppi_iniziali`, `gruppi` dei reparti, reparti/sezioni/gruppi/utenti degli
+strumenti) e lo storico lo annota; dopo, quelle voci di `config.yaml` non contano più. Un file di versione precedente
+o rovinato si mette da parte (`permessi.json.scartato-<data>`) e si riparte da `config.yaml`. Restano validi da
+`config.yaml`: amministratori ed elenco dei reparti (id, nome).
+
+**Gruppi iniziali** (dalle macro in uso, catalogo del 01/12/2026; Ordini marca e Capienza ricopiati dai gruppi AD
+`Prodotto_Marca` e `Controllo_capienza_espositiva` l'11/12/2026, da lì non li seguono più):
+
+| Gruppo | Membri | Assegnato a |
+|---|---|---|
+| Ordini marca | cbolla, fnanetti, nvisani, ndelfrate, ordinimarca, rmosca, scostella | reparto Ordini marca |
+| Prodotto | arossetto, bbenini, czocca, frossetti, frnanetti, gpoluzzi, llavalle, mpoluzzi, mtosatto, tfabrizi | reparto Prodotto |
+| Distribuzione | cbolla, llavalle, nvisani, rmosca, scostella | reparto Distribuzione e spostamenti |
+| Logistica | mmarangoni, logistica | reparto Logistica |
+| Capienza espositiva | bbenini, cbolla, fnanetti, gpoluzzi, mpoluzzi, nvisani, rmosca, scostella, tfabrizi | Controllo capienza |
+
+Utenti abilitati per nome: `rmosca` → Prospetto saldi (solo lei, decisione dell'11/12/2026), `marca`, `marca2` →
+Etichette ubicazioni, `b2b` → Salva come .atecod, `egalassi` → PayPal e vendite e-commerce. Verificato con la prova
+utente sul PC di sviluppo l'11/12/2026.
 
 Il **registro d'uso** (`/registro`, solo amministratori) dice chi ha usato quale strumento, su quale
 file, con che esito e in quanto tempo.
@@ -36,7 +67,7 @@ file, con che esito e in quanto tempo.
 | Strumento | Sostituisce | Reparti | Stato |
 |---|---|---|---|
 | Info articoli e foto | Info_Articoli_con_Foto (anche `_in_colonna`, Inserisci_Foto_in_colonna), Inserisci_Foto_sotto_Varianti, Separa_Blocchi_Articoli | Prodotto, Ordini marca | 0.1.1, da provare |
-| Controllo capienza espositiva | Controllo_capienza_espositiva_Ver3 | Visual e negozi (solo gruppo AD `Controllo_capienza_espositiva`) | 0.2.1, da provare |
+| Controllo capienza espositiva | Controllo_capienza_espositiva_Ver3 | Visual e negozi (solo gruppo del portale Capienza espositiva) | 0.2.1, da provare |
 | Sistemazione export PayPal | Paypal (Ester Galassi) | Amministrazione e e-commerce + utente `egalassi` | 0.3.0, da provare |
 | Sistemazione vendite e-commerce | VENDITEECOMMERCE (Ester Galassi) | Amministrazione e e-commerce + utente `egalassi` | 0.3.0, da provare |
 | Esporta foto da ordine | Esporta_foto_da_ordine | Ordini marca, Prodotto | 0.4.0, da provare con un file ordine vero |
@@ -63,7 +94,7 @@ più completa, più la larghezza minima della colonna FOTO della 1.2 di luglio 2
   GRUPPO, SETTORE, DESCRIZIONEMODELLO, DESCRIZIONE, COLORE, TESSUTO, TABTAGLIA, TIPOLOGIATAGLIA,
   ACQUISTOLORDO, VENDITA, VALUE;
 - foto (decisione del 01/12/2026: un solo strumento): **con la colonna FOTO** la compila (foto alta
-  3,4 cm, larga al massimo 3,9 cm, al centro della cella, righe alte 100 punti, colonna larga almeno 15);
+  3,4 cm, larga al massimo 3,9 cm, al centro della cella, righe alte 100 punti, colonna larga almeno 21: la macro usava 15 e le foto orizzontali uscivano dalla colonna);
   **senza**, chiede se mettere le foto sotto ogni blocco di righe con lo stesso codice (almeno 8 righe
   vuote fra i blocchi, foto alta 7 righe nella colonna del codice). Senza intestazione il codice si
   legge dalla colonna A, come Inserisci_Foto_sotto_Varianti;
@@ -96,7 +127,8 @@ Decisioni dell'utente (01/12/2026): esistenze lette **a ogni richiesta** come la
 **caricato dall'utente** a ogni uso (il portale su mexal-srv non ha accesso alla cartella, riservata a IT e al
 gruppo `Controllo_capienza_espositiva`); strumento visibile **solo al gruppo AD esistente**
 `Controllo_capienza_espositiva` (membri diretti: il gruppo annidato "Titolari" non conta), mostrato nella
-sezione Visual e negozi (`sezioni` in config.yaml).
+sezione Visual e negozi. Dall'11/12/2026 il gruppo AD è ricopiato nel gruppo del portale "Capienza espositiva"
+(9 membri) e non lo segue più: si aggiorna dalla pagina Permessi.
 
 - Esistenze: `Viste_di_servizio.dbo.Controllo_capienza_espositiva_Ver_2`, **pesante**: 67 s e 161.556 righe
   il 01/12/2026 alle 16:09. Si legge in background (pagina di stato che si aggiorna da sola) e una sola lettura
@@ -367,13 +399,14 @@ Confronto con Excel (stessi passi via COM su un file di prova): uguali codici di
 fondo, accentati ed €, virgolette, formato "000000". Da PowerShell Excel salva all'italiana anche con `Local:=False`,
 quindi per decimali, VERO/FALSO e testi con la virgola si è seguito il formato americano che Microsoft documenta per
 le macro (non verificabile con la macro stessa: scrive solo in `C:\AT98\Import`). Un codice numerico di più di 11 cifre
-(EAN scritto come numero) esce come `8.00123E+12`, come nella macro, e si segnala: Atelier non lo riconosce.
-Proposta (non fatta): scrivere i codici numerici lunghi per intero.
+(EAN scritto come numero) nella macro esce come `8.00123E+12` e Atelier non lo riconosce: dalla 0.10.0 (proposta
+accettata l'11/12/2026) il portale lo scrive **per intero** e lo segnala. Oltre 15 cifre Excel ha già perso le ultime
+cifre nel file di partenza: si segnala che vanno riscritte come testo.
 
 ## Test
 
 ```powershell
-python -m pytest -q             # veloci, dati finti (254 test; in tests/dati file salvati da Excel:
+python -m pytest -q             # veloci, dati finti (280 test; in tests/dati file salvati da Excel:
                                 # elenco_97.xls e oggetti_excel.xlsx con foto ritagliata, grafico, casella di testo)
 python -m pytest -q --db        # più le letture vere dal gestionale, sola lettura e leggere (9 test:
                                 # le viste pesanti di capienza e liste NON si eseguono, solo i metadati;
@@ -383,7 +416,7 @@ python -m pytest -q --db        # più le letture vere dal gestionale, sola lett
 ## Prova sul PC di sviluppo
 
 ```powershell
-python main.py --host 127.0.0.1 --prova-utente gvalente     # http://127.0.0.1:8123, gruppi AD veri
+python main.py --host 127.0.0.1 --prova-utente gvalente     # http://127.0.0.1:8123, permessi di data/permessi.json
 ```
 
 ## Installazione su mexal-srv
@@ -412,6 +445,7 @@ dai file installati sul PC di sviluppo (pacchetto solo Python), con installazion
 - Capienza: lettura del file dalla cartella condivisa con permesso di sola lettura a `MEXAL-SRV$`
   (scartata il 01/12/2026: si carica il file a ogni uso).
 
-- Pagina di amministrazione per reparti e permessi (oggi in `config.yaml`).
-- Colonna FOTO larga almeno 21 invece di 15: le foto orizzontali (3,9 cm) oggi escono dalla colonna,
-  come nella macro.
+- Pagina di amministrazione per reparti e permessi — **fatta** nella 0.10.0 (11/12/2026), vedi sopra.
+- Colonna FOTO larga almeno 21 invece di 15 — **fatta** nella 0.10.0: le foto orizzontali (3,9 cm) non escono
+  più dalla colonna (nella macro uscivano).
+- Pagina dei permessi: "prova utente" — **fatta** nella 0.10.0 (11/12/2026), vedi sopra.

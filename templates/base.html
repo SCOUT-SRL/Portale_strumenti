@@ -10,7 +10,8 @@
   <header class="barra">
     <a class="marchio" href="{{ url_for('home') }}">Portale strumenti</a>
     <nav>
-      {% if amministratore %}<a href="{{ url_for('registro') }}">Registro d'uso</a>{% endif %}
+      {% if amministratore %}<a href="{{ url_for('registro') }}">Registro d'uso</a>
+      <a href="{{ url_for('amministrazione.pagina') }}">Permessi</a>{% endif %}
       {% if utente %}<span class="utente">{{ utente }}</span>{% endif %}
     </nav>
   </header>

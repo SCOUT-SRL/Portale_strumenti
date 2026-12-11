@@ -5,7 +5,7 @@ import io
 import re
 
 import pytest
-from conftest import FonteFinta
+from conftest import con_gruppi, FonteFinta
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.cell_range import CellRange
 from PIL import Image
@@ -134,8 +134,8 @@ def test_pagina(tmp_path):
     cfg = {"accesso": {"dominio": "SCOUT", "amministratori": []},
            "reparti": [{"id": "ordini_marca", "nome": "Ordini marca", "gruppi": ["Portale_Ordini_marca"]}],
            "strumenti": {"compatta_intestazione": {"reparti": ["ordini_marca"]}}}
-    app = crea_app(dict(cfg, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: ["Portale_Ordini_marca"] if l == "marca" else [])
+    app = crea_app(con_gruppi(dict(cfg, dati=str(tmp_path)), {"marca": ["Portale_Ordini_marca"]}), FonteFinta(),
+                   riconosci=lambda r: r.headers.get("X-Utente"))
     app.config["TESTING"] = True
     c = app.test_client()
     c.environ_base["HTTP_X_UTENTE"] = "SCOUT\\marca"

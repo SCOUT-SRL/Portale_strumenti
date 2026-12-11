@@ -4,7 +4,7 @@ import io
 import re
 
 import pytest
-from conftest import FonteFinta
+from conftest import con_gruppi, FonteFinta
 from openpyxl import Workbook, load_workbook
 from PIL import Image
 
@@ -133,8 +133,8 @@ def test_pagina(tmp_path):
            "reparti": [{"id": "distribuzione", "nome": "Distribuzione", "gruppi": ["Portale_Distribuzione"]}],
            "strumenti": {"fogli_per_negozio": {"reparti": ["distribuzione"],
                                                "nomi_negozi": {"RAVENNA": "RAVENNA CENTRO"}}}}
-    app = crea_app(dict(cfg, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: ["Portale_Distribuzione"] if l == "cbolla" else [])
+    app = crea_app(con_gruppi(dict(cfg, dati=str(tmp_path)), {"cbolla": ["Portale_Distribuzione"]}), FonteFinta(),
+                   riconosci=lambda r: r.headers.get("X-Utente"))
     app.config["TESTING"] = True
     c = app.test_client()
     c.environ_base["HTTP_X_UTENTE"] = "SCOUT\\cbolla"

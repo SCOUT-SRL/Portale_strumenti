@@ -114,6 +114,6 @@ def test_salute_mostra_le_librerie(tmp_path):
     from portale.app import crea_app
     dip.ESITO.update(ok=False, mancanti=["xlrd (assente)"], installati=[], errore="Installazione non riuscita")
     app = crea_app({"dati": str(tmp_path), "accesso": {"dominio": "SCOUT"}}, FonteFinta(),
-                   riconosci=lambda r: None, gruppi_di=lambda l: [])
+                   riconosci=lambda r: None)
     j = app.test_client().get("/salute").json
     assert j["ok"] is False and j["librerie"]["mancanti"] == ["xlrd (assente)"]

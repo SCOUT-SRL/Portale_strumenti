@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from openpyxl.drawing.image import Image as XlImage
 from PIL import Image
 
-from conftest import FonteFinta
+from conftest import con_gruppi, FonteFinta
 from portale.app import crea_app
 from portale.file_excel import ErroreFile
 from portale.strumenti import esporta_foto as ef
@@ -98,8 +98,8 @@ def test_pagina_zip(tmp_path):
     cfg = {"dati": str(tmp_path), "accesso": {"dominio": "SCOUT", "amministratori": []},
            "reparti": [{"id": "ordini_marca", "nome": "Ordini marca", "gruppi": ["Portale_Ordini_marca"]}],
            "strumenti": {"esporta_foto": {"reparti": ["ordini_marca"]}}}
-    app = crea_app(cfg, FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: ["Portale_Ordini_marca"] if l == "cbolla" else [])
+    app = crea_app(con_gruppi(cfg, {"cbolla": ["Portale_Ordini_marca"]}), FonteFinta(),
+                   riconosci=lambda r: r.headers.get("X-Utente"))
     c = app.test_client()
     c.environ_base["HTTP_X_UTENTE"] = "SCOUT\\cbolla"
     r = c.post("/strumenti/esporta-foto/elabora", data={"file": (io.BytesIO(file_ordine()), "Ordine.xlsx")},

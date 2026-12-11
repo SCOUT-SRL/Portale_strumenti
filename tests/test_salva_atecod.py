@@ -67,10 +67,24 @@ def test_formato_generale(v, atteso):
     assert sa.generale(v) == atteso
 
 
-def test_codici_lunghi_numerici_segnalati():
-    dati, esito = sa.elabora(elenco([8001234567890, "8001234567891"]), "x.xlsx")
-    assert righe(dati) == ["8.00123E+12", "8001234567891"]
-    assert any("più di 11 cifre" in a and "riga 2" in a for a in esito.avvisi)
+def test_codici_lunghi_numerici_scritti_per_intero():
+    # la macro scriveva 8.00123E+12 (formato generale di Excel): qui per intero, e si segnala
+    dati, esito = sa.elabora(elenco([8001234567890, "8001234567891", 8001234567892.0, 12345678901]), "x.xlsx")
+    assert righe(dati) == ["8001234567890", "8001234567891", "8001234567892", "12345678901"]
+    avviso = next(a for a in esito.avvisi if "più di 11 cifre" in a)
+    assert "per intero" in avviso and "riga 2" in avviso and "riga 4" in avviso and "riga 5" not in avviso
+    assert not any("più di 15 cifre" in a for a in esito.avvisi)
+
+
+def test_codici_oltre_15_cifre_segnalati_come_imprecisi():
+    dati, esito = sa.elabora(elenco([12345678901234567]), "x.xlsx")
+    assert righe(dati) == ["12345678901234570"]          # il file conserva solo 15 cifre significative
+    assert any("più di 15 cifre" in a and "riga 2" in a for a in esito.avvisi)
+
+
+def test_numeri_lunghi_con_decimali_restano_come_excel():
+    assert sa._numero(123456789012.5, "General") == "1.23457E+11"
+    assert sa._numero(8001234567890, "0.00") == "8001234567890.00"
 
 
 def test_righe_vuote_in_fondo_e_colonne_oltre_ba():
@@ -101,8 +115,7 @@ def test_pagina(tmp_path):
     cfg = {"accesso": {"dominio": "SCOUT", "amministratori": []},
            "reparti": [{"id": "b2b", "nome": "B2B", "gruppi": ["Portale_B2B"]}],
            "strumenti": {"salva_atecod": {"reparti": ["b2b"], "utenti": ["b2b"]}}}
-    app = crea_app(dict(cfg, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: [])
+    app = crea_app(dict(cfg, dati=str(tmp_path)), FonteFinta(), riconosci=lambda r: r.headers.get("X-Utente"))
     app.config["TESTING"] = True
     c = app.test_client()
     c.environ_base["HTTP_X_UTENTE"] = "SCOUT\\b2b"

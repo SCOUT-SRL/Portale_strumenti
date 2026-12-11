@@ -11,7 +11,7 @@ Sul foglio caricato:
 - compila le colonne che hanno lo stesso nome di un campo dell'anagrafica (maiuscole e spazi non contano),
   tranne quelle del codice;
 - foto, come deciso il 01/12/2026: se c'è la colonna FOTO la compila (foto alta 3,4 cm, larga al massimo
-  3,9 cm, al centro della cella, righe alte 100 punti, colonna larga almeno 15); se non c'è, a richiesta
+  3,9 cm, al centro della cella, righe alte 100 punti, colonna larga almeno 21, la macro 15); se non c'è, a richiesta
   mette le foto sotto ogni blocco di righe con lo stesso codice (almeno 8 righe vuote fra un blocco e
   l'altro, foto alta 7 righe nella colonna del codice).
 - foto del codice: quella della variante; per i codici senza foto e senza anagrafica, trattati come
@@ -39,7 +39,8 @@ RIGHE_RICERCA_INTESTAZIONE = 30
 COLONNE_RICERCA_INTESTAZIONE = 52          # A:AZ, come la macro
 ALTEZZA_RIGA_FOTO = 100                     # punti
 ALTEZZA_FOTO_CM, LARGHEZZA_MAX_FOTO_CM = 3.4, 3.9
-LARGHEZZA_MIN_COLONNA_FOTO = 15             # caratteri (versione 1.2 di luglio 2025)
+LARGHEZZA_MIN_COLONNA_FOTO = 21             # caratteri = 152 px: ci sta la foto larga 3,9 cm (147 px). La
+                                            # macro (1.2, luglio 2025) usava 15 e le orizzontali uscivano (11/12/2026)
 RIGHE_VUOTE_TRA_BLOCCHI = 8
 RIGHE_FOTO_SOTTO = 7
 

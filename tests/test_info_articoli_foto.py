@@ -145,7 +145,21 @@ def test_foto_in_colonna(tmp_path):
     assert _ancore(ws) == [(3, 2), (3, 4)]
     assert all(im.anchor.tagname == "twoCellAnchor" and im.anchor.editAs == "twoCell" for im in ws._images)
     assert all(ws.row_dimensions[r].height == 100 for r in (2, 3, 4))
-    assert ws.column_dimensions["C"].width == 15                     # larghezza minima della colonna FOTO
+    assert ws.column_dimensions["C"].width == 21                     # larghezza minima della colonna FOTO
+
+
+def test_foto_orizzontale_sta_nella_colonna_minima(tmp_path):
+    # colonna stretta portata a 21 (152 px): la foto orizzontale larga 3,9 cm (147 px) non ne esce più
+    fonte = FonteFinta({"M1AA": articolo("M1", "AA")}, foto={"M1AA": foto_finta(tmp_path, "o.jpg", 1200, 400)})
+    out, _ = iaf.elabora(xlsx([["MODELLOVARIANTE", "FOTO"], ["M1AA"]], larghezze={"B": 5}), "a.xlsx", fonte)
+    a = _apri(out).active._images[0].anchor
+    assert a._from.col == a.to.col == 1 and a._from.colOff >= 0
+
+
+def test_colonna_foto_gia_larga_non_si_stringe(tmp_path):
+    fonte = FonteFinta({"M1AA": articolo("M1", "AA")}, foto={"M1AA": foto_finta(tmp_path, "v.jpg")})
+    out, _ = iaf.elabora(xlsx([["MODELLOVARIANTE", "FOTO"], ["M1AA"]], larghezze={"B": 30}), "a.xlsx", fonte)
+    assert _apri(out).active.column_dimensions["B"].width == 30
 
 
 def test_foto_misura_e_centrata(tmp_path):

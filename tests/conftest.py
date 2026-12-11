@@ -92,6 +92,23 @@ class FonteFinta:
         return {k: v for k, v in self.modelli.items() if k in codici}
 
 
+def con_gruppi(cfg: dict, gruppi_per_utente: dict) -> dict:
+    """Configurazione di prova con i gruppi del portale ricavati da {login: [gruppi]} (gruppi_iniziali)."""
+    gi: dict = {}
+    for login, gruppi in gruppi_per_utente.items():
+        for g in gruppi:
+            chiave = next((k for k in gi if k.lower() == g.lower()), g)
+            gi.setdefault(chiave, {"membri": []})["membri"].append(login)
+    return dict(cfg, gruppi_iniziali=gi)
+
+
+def verifica_finta(login: str) -> bool:
+    """Al posto del controllo in AD: esistono tutti tranne 'fantasma'; 'dcgiu' simula il controller che non risponde."""
+    if login == "dcgiu":
+        raise OSError("DsGetDcName: errore 1355")
+    return login != "fantasma"
+
+
 def articolo(modello, variante, **campi):
     base = {"ModelloVariante": modello + variante, "Modello Variante": modello + variante, "Modello": modello,
             "Variante": variante, "Brand": "BRAND " + modello, "Colore": "COLORE " + variante, "Stagione": "26PE",

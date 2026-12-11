@@ -7,7 +7,7 @@ import time
 import zipfile
 
 import pytest
-from conftest import FonteFinta
+from conftest import con_gruppi, FonteFinta
 
 from portale.app import crea_app
 from portale.strumenti import etichette_ubicazioni as eu
@@ -140,8 +140,8 @@ GRUPPI = {"mmarangoni": ["Portale_Logistica"], "marca": ["Portale_Ordini_marca"]
 @pytest.fixture
 def app_fonte(tmp_path):
     def _crea(fonte, sorveglianza=None):
-        app = crea_app(dict(CFG, dati=str(tmp_path / "data")), fonte,
-                       riconosci=lambda req: req.headers.get("X-Utente"), gruppi_di=lambda l: GRUPPI.get(l, []),
+        app = crea_app(con_gruppi(dict(CFG, dati=str(tmp_path / "data")), GRUPPI), fonte,
+                       riconosci=lambda req: req.headers.get("X-Utente"),
                        sorveglianza=sorveglianza)
         app.config["TESTING"] = True
         return app

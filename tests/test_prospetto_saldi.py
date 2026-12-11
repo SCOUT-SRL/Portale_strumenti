@@ -200,7 +200,7 @@ def _app(tmp_path, fonte):
             return lettura()
 
     app = crea_app(dict(cfg, dati=str(tmp_path)), fonte, riconosci=lambda r: r.headers.get("X-Utente"),
-                   gruppi_di=lambda l: [], sorveglianza=Sorv())
+                   sorveglianza=Sorv())
     app.config["TESTING"] = True
     return app
 

@@ -38,4 +38,11 @@ table.dati td { padding: 4px 0; }
 .num { text-align: right; }
 .codici { font-family: Consolas, monospace; font-size: 13px; word-break: break-word; }
 details { margin: 8px 0; }
+.spunta { display: inline-block; margin: 4px 14px 4px 0; }
+.scheda-permessi { background: var(--carta); border: 1px solid var(--bordo); border-radius: 6px; padding: 8px 16px 12px; margin: 12px 0; }
+.scheda-permessi h3 { margin: 4px 0; }
+.scheda-permessi form > div { margin: 6px 0; }
+.scheda-permessi form + form { margin-top: 6px; }
+.riga-permessi { display: flex; gap: 8px; }
+button.secondario { background: var(--carta); color: var(--accento); border: 1px solid var(--accento); padding: 6px 12px; font-size: 13px; }
 @media (max-width: 600px) { main { padding: 12px 16px; } .barra { padding: 10px 16px; } }
