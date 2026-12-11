@@ -86,6 +86,31 @@ strumenti:
       PISTOIA2: PISTOIA
       PONTEDERA2: PONTEDERA
       SIENA2: SIENA
+  prospetto_saldi:                    # macro AggiornaProspettoSaldi di Roberta Mosca
+    reparti: [ordini_marca]
+    gruppi: []
+    utenti: [rmosca]
+    colonna_chiave: ModelloVariante
+    # colonne aggiornate dalla vista Prospetto_Esistenze (stessi nomi nella vista e nel FILE DEI SALDI): vista,
+    # file e questo elenco vanno cambiati insieme (es. ORDINI 27PE alla stagione successiva); vale dal riavvio
+    colonne_esistenze:                # 0 se il ModelloVariante non è più nella vista
+      - Esi_Tot
+      - Scout_e_Unic
+      - Outlet
+      - Affiliati
+      - ORDINI 27PE
+      - VEND.SCOUT-UNIC DAL 01-04-26
+      - VEND.TOT DAL 01-04-26
+    colonne_data:                     # vuote se il ModelloVariante non è più nella vista
+      - DATA LAST ACQ
+  salva_atecod:                       # macro SalvaAtecod del profilo condiviso b2b (PC VENDITA)
+    reparti: [b2b]
+    gruppi: []
+    utenti: [b2b]
+  compatta_intestazione:              # macro di Macro_marca (Ordini marca)
+    reparti: [ordini_marca]
+    gruppi: []
+    utenti: []
   etichette_ubicazioni:               # usata dai profili condivisi Logistica, marca, marca2
     reparti: [logistica, ordini_marca]
     gruppi: []

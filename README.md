@@ -45,6 +45,9 @@ file, con che esito e in quanto tempo.
 | Liste di prelievo per zona | Liste_di_prelievo_splittate (Marcello Marangoni) | Logistica | 0.6.0, vista mai eseguita: da provare |
 | Etichette ubicazioni | Creazione_file_Ubicazioni (profili Logistica, marca, marca2) | Logistica, Ordini marca | 0.6.0, da provare |
 | Fogli per negozio | CreaFogliPerNegozio_ver_2e0 (Bolla, Visani, Mosca) | Distribuzione | 0.8.0, confrontato con la macro vera |
+| Compatta intestazione | Compatta_righe_intestazione (Macro_marca) | Ordini marca | 0.9.0, confrontato con la macro vera |
+| Prospetto saldi | AggiornaProspettoSaldi + sincronizza_saldi.py (Roberta Mosca) | Ordini marca + utente `rmosca` | 0.9.0, provato con la vista vera |
+| Salva come .atecod | SalvaAtecod (profilo condiviso b2b, PC VENDITA) | B2B + utente `b2b` | 0.9.0, confrontato con Excel (salvo la lingua) |
 | Spostamenti tra negozi (fase 1 e 2) | Spostamento_PreparazioneProspetto_ver_1e2, Spostamenti_genera_file (Bolla, La Valle, Visani, Mosca, Costella) | Distribuzione | 0.7.0, confrontato con la macro vera |
 
 ### Info articoli e foto
@@ -110,7 +113,12 @@ sezione Visual e negozi (`sezioni` in config.yaml).
   nessuna richiesta bloccata o in attesa di memoria, nessun'altra lettura dei nostri strumenti (utenze
   `scout_`); se no si aspetta e si riprova ogni 30 s fino a 10 minuti, poi si rinuncia con un messaggio.
   Durante la lettura il controllo si ripete (15 s in orario d'ufficio, 60 s fuori) e al primo motivo di stop
-  la query viene **annullata sul server**. Utenza `scout_monitoring_readonly` (solo DMV), sezione
+  la query viene **annullata sul server**. Dal 10/12/2026 (decisione utente) una richiesta bloccata conta solo se
+  è ferma da almeno 10 s (`BLOCCO_MIN_MS`) o se a bloccarla è una nostra lettura (utenza `scout_`); le attese
+  tra i thread della stessa query non contano. Sempre dal 10/12/2026 (richiesta utente) una lettura annullata **si rifà da
+  sola dopo 30 s**, con una connessione nuova e il file già caricato, fino a 5 volte (`RIPROVE_MAX`); la pagina
+  d'attesa mostra il motivo e il tentativo. Vale per tutte le letture pesanti (capienza, liste, prospetto saldi).
+  Utenza `scout_monitoring_readonly` (solo DMV), sezione
   `database_monitoring` di `shared/secrets.yaml`: **senza, la lettura non parte**. Sul server il file
   `secrets.yaml` va completato a mano se esisteva già (`pubblica.ps1` lo copia solo se manca).
 - Differenze volute: esclusi i negozi di servizio/altro di `config_shared` (nella vista c'è ORDINI AFFILIATI);
@@ -282,10 +290,90 @@ blocco unico restano formule adattate. Le larghezze "adattate" sono una stima da
 Differenze volute: nome di negozio non valido come nome di foglio sistemato e segnalato (la macro si fermava con un
 errore); il foglio di partenza non si cancella anche se ha il nome di un negozio.
 
+### Compatta intestazione
+
+`compatta_intestazione.py` (pagina "carica e scarica"), dalla macro `Compatta_righe_intestazione` di Macro_marca.xlam
+(uguale in PERSONAL.XLSB). Sul foglio attivo di un export di Atelier con le taglie nelle righe sopra le etichette:
+trova la cella "Evidence" (cella intera, maiuscole indifferenti, A1 per ultima come Trova); per ogni colonna dopo
+Evidence fino all'ultima usata nelle righe di intestazione unisce dall'alto in basso i valori delle righe sopra (spazi
+ai lati tolti, vuote saltate) con un a capo e li scrive nella riga delle etichette; toglie le righe sopra; riga 1 in
+grassetto, a capo, centrata in verticale (altezza lasciata a Excel, che la adatta all'apertura: verificato). Altezze
+delle righe, celle unite, immagini, filtro e blocco riquadri seguono lo spostamento; formule, formattazioni
+condizionali e convalide non si spostano e vengono segnalate (gli export di Atelier non ne hanno).
+
+Come la macro (che scrive il testo in cella e lascia a Excel l'interpretazione, all'americana): un valore unico intero
+o con il punto ("21", "01", " 3 ", "1.5", "-3", "1E3") diventa numero; "2,5" resta testo; un numero con decimali
+diventa testo con la virgola ("10,5"); VERO diventa "Vero". Un'etichetta della riga Evidence con sopra qualcosa viene
+sostituita, come nella macro, e il portale lo segnala. **Senza niente sopra l'etichetta resta** (la macro la svuotava:
+proposta accettata il 10/12/2026, segnalata nell'esito).
+
+**Verifica del 10/12/2026 con la macro vera** (Excel via COM): sull'export vero `led_ori` (Soldout, 508 righe, 54
+colonne) risultato **identico** cella per cella, formati e altezza della riga 1 (31,5) compresi; su un file di prova con
+valori insidiosi uguale tranne le differenze volute: "1/2" resta testo (la macro lo trasformava nella data 2 gennaio) e
+una data resta "gg/mm/aaaa" (la macro scambiava giorno e mese); celle con errore unite come testo (la macro si fermava).
+Spostamenti accetta già il report con le taglie sopra: per quello non serve compattare prima.
+
+### Prospetto saldi
+
+`prospetto_saldi.py` + `web_prospetto_saldi.py`. Sostituisce la macro `AggiornaProspettoSaldi`, che salvava e
+chiudeva il FILE DEI SALDI e lanciava `sincronizza_saldi.py` (Varie/Prospetto_esistenze_per_saldi_Roberta) sul PC di
+Roberta: serviva Python installato e la password dell'utenza `scout` digitata. Nel portale si carica il file, si legge
+la vista `Viste_di_servizio.dbo.Prospetto_Esistenze` (85 s, 11.973 righe il 10/11/2026) in background col controllo
+del carico, si scarica `<nome>_aggiornato` (.xlsx, o .xlsm con le macro se il file le ha). Rifatto da zero con le
+regole dello script:
+
+- chiave `ModelloVariante` (riga 1, maiuscole e spazi ai lati indifferenti, vale la prima colonna se ripetuta);
+- **riga nel file e nella vista**: si scrivono le colonne aggiornate (vuoto nella vista = 0 per le esistenze);
+  "aggiornata" se almeno un valore cambia (numeri confrontati come numeri, vuoti uguali tra loro);
+- **nel file ma non nella vista**: esistenze a 0, date vuote, il resto della riga intatto;
+- **nella vista ma non nel file**: in fondo in ordine di codice, stile dell'ultima riga, tutte le colonne che hanno lo
+  stesso nome nella vista (anche l'anagrafica), formule delle colonne calcolate (stessa formula sulle ultime due
+  righe), colonne manuali vuote; tabella Excel e filtro allargati (non le tabelle con la riga dei totali);
+- collegamento alla query tolto (tabella "da query"): openpyxl non salva la sua parte e Excel darebbe il file per
+  rovinato, come già faceva lo script. Verificato: il file aggiornato si apre in Excel senza messaggi.
+
+Le colonne aggiornate stanno in `config.yaml` (`strumenti.prospetto_saldi`: `colonne_esistenze`, `colonne_data`):
+**vista, FILE DEI SALDI e questo elenco si cambiano insieme** (es. `ORDINI 27PE` alla stagione dopo). Se manca una
+colonna nel file ci si ferma subito, prima di leggere il gestionale; se manca nella vista, si ferma senza scrivere.
+Il test `--db` controlla che la vista abbia le colonne dell'elenco (solo i metadati, nessuna riga letta).
+
+Accanto al file aggiornato si scarica **`<nome>_modifiche.xlsx`** (proposta accettata il 10/12/2026, al posto del
+log dettagliato dello script): foglio *Modifiche* con una riga per cella cambiata (ModelloVariante, tipo
+Aggiornata/Azzerata/Aggiunta, riga nel file, colonna, valore prima, valore nuovo; filtro e riga bloccata) e foglio
+*Riepilogo* con i conteggi. Le celle già uguali non compaiono. Sul file vero: 25.423 celle in 1,6 s.
+
+**Prova con la vista vera del 10/12/2026** (copia del FILE DEI SALDI del 10/11, controllo del carico attivo): un
+primo tentativo fermato dopo pochi secondi (4 richieste bloccate sul server: non si è visto da chi, subito dopo
+nessun blocco); il secondo **738 s** per 11.992 righe (a novembre 85 s), con un registro dei blocchi ogni 3 s: la
+nostra sessione non ha mai bloccato nessuno. Aggiornamento in 11 s: 11.230 righe aggiornate, 708 azzerate, 762
+aggiunte, 12.700 righe; Excel lo apre senza messaggi. Limite della lettura portato a 1800 s. Attenzione: la vista
+legge FATTI_ORD_CON, FATTI_ACQ_ESI e FATTI_VEC senza NOLOCK, ma quelle viste lo usano già al loro interno.
+**Vista ottimizzata il 10/12/2026** (script in `Prospetto_esistenze_per_saldi_Roberta`, lanciato dall'utente): un
+solo passaggio su Movimenti/Testate e ordinato dai documenti della stagione, stesso risultato verificato riga per
+riga; **235 s** alle 17:00 senza bloccare nessuno (prima 738-1305 s, e alle 16:07 la lettura lunga aveva fatto
+attendere Atelier e FATTURE02/03 su un lock di schema di Varianti).
+
+Differenze volute dallo script: ModelloVariante ripetuto nel file → aggiornate tutte le sue righe e segnalato (lo
+script ne aggiornava una sola); celle svuotate come vuote, non come testo "".
+
+### Salva come .atecod
+
+`salva_atecod.py` (pagina "carica e scarica"). Codice della macro letto il 10/12/2026 da una copia in sola lettura del
+PERSONAL.XLSB del profilo b2b (PC VENDITA, autorizzata dall'utente): `SalvaAtecod` toglie la riga 1, toglie le colonne
+B:BA e fa `SaveAs "C:\AT98\Import\<nome>.atecod", xlCSV`. Il portale scrive lo stesso CSV (una riga per codice della
+colonna A, CRLF, ANSI) e lo fa scaricare con lo stesso nome; va messo in `C:\AT98\Import` come prima.
+
+Confronto con Excel (stessi passi via COM su un file di prova): uguali codici di testo, righe vuote in mezzo e in
+fondo, accentati ed €, virgolette, formato "000000". Da PowerShell Excel salva all'italiana anche con `Local:=False`,
+quindi per decimali, VERO/FALSO e testi con la virgola si è seguito il formato americano che Microsoft documenta per
+le macro (non verificabile con la macro stessa: scrive solo in `C:\AT98\Import`). Un codice numerico di più di 11 cifre
+(EAN scritto come numero) esce come `8.00123E+12`, come nella macro, e si segnala: Atelier non lo riconosce.
+Proposta (non fatta): scrivere i codici numerici lunghi per intero.
+
 ## Test
 
 ```powershell
-python -m pytest -q             # veloci, dati finti (177 test; in tests/dati file salvati da Excel:
+python -m pytest -q             # veloci, dati finti (254 test; in tests/dati file salvati da Excel:
                                 # elenco_97.xls e oggetti_excel.xlsx con foto ritagliata, grafico, casella di testo)
 python -m pytest -q --db        # più le letture vere dal gestionale, sola lettura e leggere (9 test:
                                 # le viste pesanti di capienza e liste NON si eseguono, solo i metadati;

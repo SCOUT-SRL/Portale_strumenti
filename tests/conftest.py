@@ -37,14 +37,22 @@ def foto_finta(cartella: Path, nome: str, w=400, h=600, colore=(200, 30, 30)) ->
 class FonteFinta:
     """Stesse risposte della FonteGestionale, da dizionari. Registra le chiamate."""
 
-    def __init__(self, articoli=None, foto=None, modelli=None, esistenze=None, negozi=None, liste=None):
+    def __init__(self, articoli=None, foto=None, modelli=None, esistenze=None, negozi=None, liste=None,
+                 prospetto=None):
         self.articoli = articoli or {}      # ModelloVariante -> dict campi (come la funzione: nomi con spazi)
         self.foto = foto or {}              # ModelloVariante -> percorso
         self.modelli = modelli or {}        # codice -> [(percorso, fonte)]
         self.esistenze = esistenze or []    # righe della vista Controllo_capienza_espositiva_Ver_2
         self.negozi = negozi or {}          # NE_ID -> NE_DES
         self.liste = liste or []            # righe della vista Liste_di_prelievo_per_split_prelievi_per_prove
+        self.prospetto = prospetto or []    # righe della vista Prospetto_Esistenze
         self.chiamate = []
+
+    def prospetto_esistenze(self, sorveglianza=None, passo=lambda testo: None):
+        self.chiamate.append(("prospetto",))
+        if sorveglianza is not None:
+            return sorveglianza.esegui(lambda: [dict(r) for r in self.prospetto], lambda: None, passo)
+        return [dict(r) for r in self.prospetto]
 
     def esistenze_capienza(self, sorveglianza=None, passo=lambda testo: None):
         self.chiamate.append(("esistenze",))

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titolo %}Prospetto saldi{% endblock %}
+{% block contenuto %}
+{% if fase == 'attesa' %}<meta http-equiv="refresh" content="5">{% endif %}
+<p class="briciole"><a href="{{ url_for('home') }}">Strumenti</a> › Prospetto saldi</p>
+<h1>Prospetto saldi</h1>
+
+{% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+
+{% if fase == 'carica' %}
+<div class="riquadro">
+  <p>Carica il <b>FILE DEI SALDI</b> (.xlsx o .xlsm): una riga per <b>ModelloVariante</b>, intestazioni nella riga 1.</p>
+  <p>Lo strumento legge dal gestionale il prospetto esistenze aggiornato e restituisce lo stesso file con il nome
+  <i>…_aggiornato</i>, come faceva la macro <i>AggiornaProspettoSaldi</i> (senza Python sul PC e senza password):</p>
+  <ul>
+    <li>le righe già nel file prendono i nuovi valori di {{ regole.aggiornate|join(', ') }};</li>
+    <li>i ModelliVariante non più nel gestionale hanno le esistenze a 0 e le date vuote;</li>
+    <li>quelli nuovi si aggiungono in fondo, in ordine di codice, con il formato e le formule delle ultime righe.</li>
+  </ul>
+  <p>Le colonne scritte a mano restano come sono.</p>
+  <form method="post" action="{{ url_for('prospetto_saldi.avvia') }}" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx,.xlsm" required>
+    <button type="submit">Aggiorna il prospetto</button>
+  </form>
+  <p class="nota">La lettura dal gestionale impiega di solito 4-6 minuti: la pagina si aggiorna da sola e si può chiudere
+  e riaprire dallo stesso indirizzo.</p>
+</div>
+
+{% elif fase == 'attesa' %}
+<div class="riquadro">
+  <h2>{{ 'In coda' if st.fase == 'in coda' else 'Elaborazione in corso' }}</h2>
+  <p>{{ st.messaggio }}… <span class="nota">({{ trascorsi }} secondi)</span></p>
+  {% if st.fase == 'in coda' %}<p class="nota">Un'altra lettura pesante è in corso: si parte appena finisce.</p>{% endif %}
+  <p class="nota">La pagina si aggiorna da sola. Si può anche chiudere e tornare più tardi dallo stesso indirizzo.</p>
+</div>
+
+{% elif fase == 'fatto' %}
+<div class="riquadro">
+  <h2>Prospetto aggiornato</h2>
+  <p><a class="bottone" href="{{ url_for('prospetto_saldi.scarica', token=token) }}">Scarica {{ rp.nome }}</a>
+  {% if rp.nome_modifiche %}<a class="bottone" href="{{ url_for('prospetto_saldi.modifiche', token=token) }}">Elenco delle modifiche ({{ rp.modifiche }} celle)</a>{% endif %}</p>
+  <p class="nota">L'elenco delle modifiche ha una riga per ogni cella cambiata: ModelloVariante, tipo (aggiornata,
+  azzerata, aggiunta), riga, colonna, valore prima e valore nuovo.</p>
+  <table class="dati">
+    <tr><th>Dati letti</th><td>{{ rp.quando }} ({{ rp.secondi }} secondi)</td></tr>
+    {% for etichetta, valore in rp.voci %}<tr><th>{{ etichetta }}</th><td>{{ valore }}</td></tr>{% endfor %}
+  </table>
+  {% for av in rp.avvisi %}<div class="avviso">{{ av }}</div>{% endfor %}
+  <p class="nota">Il file resta scaricabile per 4 ore. <a href="{{ url_for('prospetto_saldi.pagina') }}">Aggiorna un altro file</a></p>
+</div>
+{% endif %}
+{% endblock %}

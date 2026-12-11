@@ -14,8 +14,9 @@ def stato(cpu=(10, 10, 10), coda=0, cpu_logiche=24, richieste=()):
     return dict(cpu=list(cpu), in_coda=coda, cpu_logiche=cpu_logiche, richieste=list(richieste))
 
 
-def richiesta(login="atelier98", attesa=None, bloccata_da=0):
-    return dict(login=login, attesa=attesa, bloccata_da=bloccata_da)
+def richiesta(login="atelier98", attesa=None, bloccata_da=0, attesa_ms=60_000, bloccante="atelier98", sessione=99):
+    return dict(login=login, attesa=attesa, bloccata_da=bloccata_da, attesa_ms=attesa_ms, bloccante=bloccante,
+                sessione=sessione)
 
 
 # ------------------------------------------------------------------ soglie
@@ -35,6 +36,46 @@ def test_coda_blocchi_memoria():
     s = stato(coda=30, richieste=[richiesta(bloccata_da=55), richiesta(attesa="RESOURCE_SEMAPHORE")])
     m = motivi_stop(s, durante=True)
     assert len(m) == 3 and any("coda" in x for x in m) and any("bloccate" in x for x in m)
+
+
+def test_blocchi_brevi_tra_altri_non_fermano():
+    brevi = [richiesta(bloccata_da=55, attesa_ms=3_000), richiesta(bloccata_da=56, attesa_ms=9_999)]
+    assert motivi_stop(stato(richieste=brevi), durante=True) == []
+    assert motivi_stop(stato(richieste=brevi), durante=False) == []
+
+
+def test_blocchi_lunghi_o_causati_da_noi_fermano():
+    s = stato(richieste=[richiesta(bloccata_da=55, attesa_ms=10_000),
+                         richiesta(bloccata_da=113, attesa_ms=500, bloccante="scout_readonly")])
+    assert motivi_stop(s, durante=True) == ["1 richieste bloccate dalle nostre letture",
+                                            "1 richieste bloccate da più di 10 secondi"]
+
+
+def test_attese_tra_i_thread_della_stessa_query_non_contano():
+    s = stato(richieste=[richiesta(bloccata_da=99, sessione=99, attesa_ms=60_000)])
+    assert motivi_stop(s, durante=True) == []
+
+
+def test_stato_da_cursore_legge_durata_e_bloccante():
+    class Cur:
+        def __init__(self):
+            self.ultima = ""
+
+        def execute(self, sql):
+            self.ultima = sql
+
+        def fetchall(self):
+            if "ring_buffers" in self.ultima:
+                return [(12,), (None,)]
+            return [("atelier98", "LCK_M_S", 113, 2500, "scout_readonly", 70), ("x", None, 0, 0, None, 71)]
+
+        def fetchone(self):
+            return (0, 24)
+
+    s = carico.stato_da_cursore(Cur())
+    assert s["cpu"] == [12] and s["richieste"][0] == dict(login="atelier98", attesa="LCK_M_S", bloccata_da=113,
+                                                          attesa_ms=2500, bloccante="scout_readonly", sessione=70)
+    assert motivi_stop(s, durante=True) == ["1 richieste bloccate dalle nostre letture"]
 
 
 def test_altre_letture_nostre_fermano_solo_la_partenza():
@@ -101,6 +142,88 @@ def test_lettura_fermata_e_annullata():
     with pytest.raises(GestionaleOccupato, match="Lettura fermata"):
         s.esegui(lettura, annullata.set)
     assert annullata.is_set()
+
+
+def _prepara_fermabile(esiti, chiuse):
+    """Tentativi di lettura: 'stop' = resta appesa finché non viene annullata, altrimenti restituisce il valore."""
+    seq = iter(esiti)
+
+    def prepara():
+        esito, annullata = next(seq), threading.Event()
+
+        def lettura():
+            if esito == "stop":
+                annullata.wait(5)
+                raise RuntimeError("Operation canceled")
+            return esito
+        return lettura, annullata.set, lambda: chiuse.append(1)
+    return prepara
+
+
+def test_lettura_fermata_si_rifa_dopo_30_secondi():
+    # 1° tentativo: partenza ok, poi blocchi -> fermato; 2°: partenza ok e lettura finita
+    controlli = iter([stato(), stato(richieste=[richiesta(bloccata_da=60), richiesta(bloccata_da=61)]),
+                      stato(), stato(), stato()])
+    dormite, passi, chiuse = [], [], []
+    s = Sorveglianza(lambda: next(controlli), dormi=dormite.append, attesa_riprova_s=30, ogni_s=0.01)
+    assert s.esegui_con_riprova(_prepara_fermabile(["stop", ["riga"]], chiuse), passi.append) == ["riga"]
+    assert dormite == [30] and len(chiuse) == 2                          # una connessione nuova per tentativo
+    assert any("2 richieste bloccate" in p and "Nuovo tentativo tra 30 secondi (1 di 5)" in p for p in passi)
+
+
+def test_lettura_fermata_troppe_volte_rinuncia():
+    s = Sorveglianza(lambda: stato(cpu=(10,)), dormi=lambda _s: None, ogni_s=0.01)
+    stati = iter([stato(), stato(cpu=(95,))] * 3)
+    s._leggi = lambda: next(stati)
+    chiuse = []
+    with pytest.raises(GestionaleOccupato, match="Fermata 3 volte di seguito") as e:
+        s.esegui_con_riprova(_prepara_fermabile(["stop"] * 3, chiuse), riprove=2)
+    assert e.value.durante and len(chiuse) == 3
+
+
+def test_non_partita_non_si_rifa():
+    s = Sorveglianza(lambda: stato(cpu=(95, 95)), dormi=lambda _s: None, attesa_riprova_s=30, attesa_massima_s=30)
+    chiuse = []
+    with pytest.raises(GestionaleOccupato, match="lettura non avviata") as e:
+        s.esegui_con_riprova(_prepara_fermabile([["x"]] * 6, chiuse))
+    assert not e.value.durante and len(chiuse) == 1
+
+
+def test_fonte_rifa_la_lettura_con_connessione_nuova():
+    from portale.fonte import FonteGestionale
+    aperte = []
+
+    class Cursore:
+        def __init__(self, n):
+            self.n, self.annullato = n, threading.Event()
+            self.description = [("ModelloVariante",)]
+
+        def execute(self, sql):
+            if self.n == 1:                                              # il primo tentativo resta appeso
+                self.annullato.wait(5)
+                raise RuntimeError("Operation canceled")
+
+        def fetchall(self):
+            return [("MV1",)]
+
+        def cancel(self):
+            self.annullato.set()
+
+    class Conn:
+        def __init__(self):
+            aperte.append(self)
+            self.chiusa, self.cur = False, Cursore(len(aperte))
+
+        def cursor(self):
+            return self.cur
+
+        def close(self):
+            self.chiusa = True
+
+    controlli = iter([stato(), stato(cpu=(95,)), stato(), stato(), stato()])
+    s = Sorveglianza(lambda: next(controlli), dormi=lambda _s: None, ogni_s=0.01)
+    assert FonteGestionale(Conn).prospetto_esistenze(sorveglianza=s) == [{"ModelloVariante": "MV1"}]
+    assert len(aperte) == 2 and all(c.chiusa for c in aperte)
 
 
 def test_errore_della_lettura_si_propaga():

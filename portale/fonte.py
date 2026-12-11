@@ -59,6 +59,12 @@ TIMEOUT_ESISTENZE_CAPIENZA_S = 900
 # non leggibile con scout_readonly.
 VISTA_LISTE_SPLIT = "Liste_di_prelievo_per_split_prelievi_per_prove"
 TIMEOUT_LISTE_SPLIT_S = 600
+# Vista del Prospetto saldi (prima letta da sincronizza_saldi.py): una riga per ModelloVariante con anagrafica,
+# esistenze, ordinato e vendite. 85 s e 11.973 righe il 10/11/2026; 738 s e 11.992 righe il 10/12/2026 alle 14:30
+# (nessuna richiesta bloccata durante la lettura: tempo della vista, da indagare). Vista ottimizzata dall'utente il
+# 10/12/2026 (Prospetto_esistenze_per_saldi_Roberta/modifica_vista_2026-12_ottimizzazione.sql): 235 s alle 17:00.
+SQL_PROSPETTO_ESISTENZE = "SELECT * FROM Viste_di_servizio.dbo.Prospetto_Esistenze"
+TIMEOUT_PROSPETTO_ESISTENZE_S = 1800
 
 
 def _t(v) -> str:
@@ -129,15 +135,23 @@ class FonteGestionale:
             TIMEOUT_LISTE_SPLIT_S, sorveglianza, passo,
             "Lettura delle liste di prelievo dal gestionale, sotto controllo del carico (pochi secondi)")
 
+    def prospetto_esistenze(self, sorveglianza=None, passo=lambda testo: None) -> list:
+        """Righe della vista Prospetto_Esistenze (FILE DEI SALDI), col controllo del carico."""
+        return self._leggi_pesante(SQL_PROSPETTO_ESISTENZE, TIMEOUT_PROSPETTO_ESISTENZE_S, sorveglianza, passo,
+                                   "Lettura del prospetto esistenze dal gestionale, sotto controllo del carico "
+                                   "(di solito 4-6 minuti)")
+
     def _leggi_pesante(self, sql: str, timeout: int, sorveglianza, passo, messaggio: str) -> list:
         """Lettura che parte solo col via libera del controllo del carico e viene annullata sul server se il
-        gestionale va sotto sforzo (portale/carico.py). Senza controllo non parte."""
+        gestionale va sotto sforzo (portale/carico.py); annullata, si rifà dopo 30 s fino a RIPROVE_MAX volte,
+        con il file dell'utente già caricato. Senza controllo non parte."""
         from portale.carico import GestionaleOccupato
         if sorveglianza is None:
             raise GestionaleOccupato("Controllo del carico del gestionale non configurato (sezione "
                                      "database_monitoring di shared/secrets.yaml): lettura non avviata. Avvisare l'IT.")
-        cn = self._connetti()
-        try:
+        def prepara():
+            """Connessione nuova a ogni tentativo: dopo l'annullamento la vecchia non si riusa."""
+            cn = self._connetti()
             cn.timeout = timeout
             cur = cn.cursor()
 
@@ -146,9 +160,9 @@ class FonteGestionale:
                 nomi = [d[0] for d in cur.description]
                 return [dict(zip(nomi, r)) for r in cur.fetchall()]
 
-            return sorveglianza.esegui(lettura, cur.cancel, passo, messaggio)
-        finally:
-            cn.close()
+            return lettura, cur.cancel, cn.close
+
+        return sorveglianza.esegui_con_riprova(prepara, passo, messaggio)
 
     def tabelle_taglie(self) -> dict:
         """Sigla della tabella taglie -> taglie nell'ordine delle colonne (posizione 1 = prima taglia).

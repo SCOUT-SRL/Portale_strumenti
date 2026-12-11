@@ -8,8 +8,8 @@ Business (Restart/Business/business/carico.py), riscritti qui per il portale.
 Si leggono solo le DMV, con l'utenza di monitoraggio (sola lettura + VIEW SERVER STATE) della sezione
 `database_monitoring` di shared/secrets.yaml. Senza controllo non si lancia niente.
 
-- prima di partire: media della CPU degli ultimi minuti, coda della CPU, richieste bloccate o in attesa di
-  memoria, altre nostre query (utenze scout_) in corso. Se c'è un motivo di stop si aspetta e si riprova
+- prima di partire: media della CPU degli ultimi minuti, coda della CPU, richieste bloccate (da almeno
+  BLOCCO_MIN_MS, o da una nostra lettura) o in attesa di memoria, altre nostre query (utenze scout_) in corso. Se c'è un motivo di stop si aspetta e si riprova
   (ATTESA_RIPROVA_S) fino a ATTESA_MASSIMA_S, poi si rinuncia con un messaggio;
 - durante: ultima lettura della CPU, ogni 15 s in orario d'ufficio (07:30-18:00) e ogni 60 s fuori; al primo
   motivo di stop la query viene annullata sul server.
@@ -29,7 +29,15 @@ ATTESA_RIPROVA_S, ATTESA_MASSIMA_S = 30, 600
 
 
 class GestionaleOccupato(RuntimeError):
-    """Lettura non partita o fermata perché il gestionale era sotto sforzo (messaggio per l'utente)."""
+    """Lettura non partita o fermata perché il gestionale era sotto sforzo (messaggio per l'utente).
+    `durante`: fermata mentre era in corso (si può ritentare)."""
+
+    def __init__(self, messaggio: str, durante: bool = False):
+        super().__init__(messaggio)
+        self.durante = durante
+
+
+RIPROVE_MAX = 5                 # nuovi tentativi dopo una lettura fermata (10/12/2026, richiesta utente)
 
 
 SQL_CPU = """
@@ -39,9 +47,14 @@ FROM (SELECT CONVERT(xml, record) AS record, timestamp FROM sys.dm_os_ring_buffe
 ORDER BY timestamp DESC"""
 SQL_CODA = "SELECT SUM(runnable_tasks_count), COUNT(*) FROM sys.dm_os_schedulers WHERE status = 'VISIBLE ONLINE'"
 SQL_RICHIESTE = """
-SELECT s.login_name, r.wait_type, r.blocking_session_id
+SELECT s.login_name, r.wait_type, r.blocking_session_id, r.wait_time, b.login_name, r.session_id
 FROM sys.dm_exec_requests r JOIN sys.dm_exec_sessions s ON s.session_id = r.session_id
+LEFT JOIN sys.dm_exec_sessions b ON b.session_id = r.blocking_session_id
 WHERE s.is_user_process = 1 AND r.session_id <> @@SPID"""
+# Un blocco ferma la lettura solo se dura (le attese brevi tra le operazioni di Atelier sono normali) o se a
+# bloccare è una nostra lettura (utenza scout_): decisione dell'utente del 10/12/2026, dopo le letture di 12 minuti
+# del Prospetto saldi fermate da blocchi di pochi secondi.
+BLOCCO_MIN_MS = 10_000
 
 
 def stato_da_cursore(cur) -> dict:
@@ -51,8 +64,13 @@ def stato_da_cursore(cur) -> dict:
     cur.execute(SQL_CODA)
     in_coda, cpu_logiche = cur.fetchone()
     cur.execute(SQL_RICHIESTE)
-    richieste = [dict(login=r[0] or "", attesa=r[1], bloccata_da=r[2]) for r in cur.fetchall()]
+    richieste = [dict(login=r[0] or "", attesa=r[1], bloccata_da=r[2], attesa_ms=int(r[3] or 0),
+                      bloccante=r[4] or "", sessione=r[5]) for r in cur.fetchall()]
     return dict(cpu=cpu, in_coda=int(in_coda or 0), cpu_logiche=int(cpu_logiche or 1), richieste=richieste)
+
+
+def _nostra(login: str) -> bool:
+    return login.lower().startswith("scout_")
 
 
 def motivi_stop(s: dict, durante: bool) -> list:
@@ -64,14 +82,19 @@ def motivi_stop(s: dict, durante: bool) -> list:
         stop.append(f"CPU del gestionale al {valore:.0f}%")
     if s["in_coda"] > s["cpu_logiche"]:
         stop.append(f"{s['in_coda']} attività in coda per la CPU")
-    bloccate = [r for r in s["richieste"] if r["bloccata_da"]]
-    if bloccate:
-        stop.append(f"{len(bloccate)} richieste bloccate da altre sessioni")
+    bloccate = [r for r in s["richieste"]
+                if r["bloccata_da"] and r["bloccata_da"] != r.get("sessione")]     # non le attese tra i thread
+    da_noi = [r for r in bloccate if _nostra(r.get("bloccante", ""))]
+    lunghe = [r for r in bloccate if r not in da_noi and r.get("attesa_ms", 0) >= BLOCCO_MIN_MS]
+    if da_noi:
+        stop.append(f"{len(da_noi)} richieste bloccate dalle nostre letture")
+    if lunghe:
+        stop.append(f"{len(lunghe)} richieste bloccate da più di {BLOCCO_MIN_MS // 1000} secondi")
     memoria = [r for r in s["richieste"] if r["attesa"] in ATTESE_DA_STOP]
     if memoria:
         stop.append(f"{len(memoria)} richieste in attesa di memoria")
     if not durante:
-        nostre = [r for r in s["richieste"] if r["login"].lower().startswith("scout_")]
+        nostre = [r for r in s["richieste"] if _nostra(r["login"])]
         if nostre:
             stop.append(f"{len(nostre)} altre letture dei nostri strumenti in corso")
     return stop
@@ -140,10 +163,31 @@ class Sorveglianza:
                 annulla()
                 th.join(60)
                 raise GestionaleOccupato(f"Lettura fermata perché il gestionale è sotto sforzo ({'; '.join(stop)}). "
-                                         "Riprovare più tardi.")
+                                         "Riprovare più tardi.", durante=True)
         if "errore" in esito:
             raise esito["errore"]
         return esito["valore"]
+
+    def esegui_con_riprova(self, prepara, passo=lambda testo: None,
+                           messaggio="Lettura dal gestionale, sotto controllo del carico", riprove=RIPROVE_MAX):
+        """Come `esegui`, ma se la lettura viene fermata mentre è in corso aspetta `attesa_riprova_s` e la rifà,
+        fino a `riprove` volte. `prepara()` apre una connessione nuova e restituisce (lettura, annulla, chiudi)."""
+        for tentativo in range(riprove + 1):
+            lettura, annulla, chiudi = prepara()
+            try:
+                return self.esegui(lettura, annulla, passo, messaggio)
+            except GestionaleOccupato as e:
+                if not e.durante:
+                    raise
+                motivo = str(e).split(" Riprovare")[0]
+                if tentativo >= riprove:
+                    raise GestionaleOccupato(f"{motivo} Fermata {tentativo + 1} volte di seguito. Riprovare più "
+                                             "tardi.", durante=True) from e
+                passo(f"{motivo} Nuovo tentativo tra {self.attesa_riprova_s} secondi "
+                      f"({tentativo + 1} di {riprove})")
+                self.dormi(self.attesa_riprova_s)
+            finally:
+                chiudi()
 
 
 def sorveglianza_da_config(cfg: dict) -> Sorveglianza | None:

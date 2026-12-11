@@ -19,7 +19,7 @@ from portale.lavori import Lavori
 from portale.permessi import Permessi, Strumento
 from portale.registro import Registro
 
-VERSIONE = "0.8.0"
+VERSIONE = "0.9.0"
 
 STRUMENTI = [
     Strumento("info_articoli_foto", "Info articoli e foto",
@@ -53,6 +53,15 @@ STRUMENTI = [
     Strumento("fogli_per_negozio", "Fogli per negozio",
               "Divide una lista in un foglio per ogni negozio della colonna DA, con le foto, e sistema i nomi dei "
               "negozi nelle colonne Da e A.", "fogli_per_negozio.pagina"),
+    Strumento("compatta_intestazione", "Compatta intestazione",
+              "Porta su una riga sola l'intestazione di un export di Atelier con le taglie nelle righe sopra "
+              "(dalla cella Evidence).", "compatta_intestazione.pagina"),
+    Strumento("prospetto_saldi", "Prospetto saldi",
+              "Aggiorna il FILE DEI SALDI con esistenze, ordinato e vendite dal gestionale: righe aggiornate, "
+              "azzerate e nuove.", "prospetto_saldi.pagina"),
+    Strumento("salva_atecod", "Salva come .atecod",
+              "Dall'elenco Excel (codici in colonna A, intestazione in riga 1) crea il file .atecod da caricare in "
+              "Atelier.", "salva_atecod.pagina"),
 ]
 
 
@@ -139,6 +148,8 @@ def crea_app(cfg: dict, fonte, riconosci=None, gruppi_di=None, sorveglianza=None
     app.register_blueprint(bp_etichette)
     from portale.strumenti.web_spostamenti import bp as bp_spostamenti
     app.register_blueprint(bp_spostamenti)
+    from portale.strumenti.web_prospetto_saldi import bp as bp_saldi
+    app.register_blueprint(bp_saldi)
     _registra_conversioni(app)
     return app
 
@@ -198,6 +209,25 @@ def _registra_conversioni(app) -> None:
          "colonna DA si aggiunge un foglio con le sue righe e le foto. Si scarica il file completo."],
         ".xlsx,.xlsm,.xls", _fogli_per_negozio, fpn.nome_risultato, bottone="Crea i fogli",
         scarica_testo="Scarica il file con i fogli per negozio"))
+    from portale.strumenti import salva_atecod as sa
+    app.register_blueprint(crea_blueprint(
+        "salva_atecod", "/strumenti/salva-atecod", "Salva come .atecod",
+        ["Carica il file Excel con i codici nella colonna <b>A</b> e l'intestazione nella riga 1.",
+         "Come la macro <i>SalvaAtecod</i>: si toglie la riga 1, si tengono i codici della colonna A e si scarica "
+         "<b>&lt;nome del file&gt;.atecod</b>, da mettere in <i>C:\\AT98\\Import</i> e caricare in Atelier come "
+         "prima."],
+        ".xlsx,.xlsm,.xls", sa.elabora, sa.nome_risultato, mimetype="text/plain", bottone="Crea il file .atecod",
+        scarica_testo="Scarica il file .atecod"))
+    from portale.strumenti import compatta_intestazione as ci
+    app.register_blueprint(crea_blueprint(
+        "compatta_intestazione", "/strumenti/compatta-intestazione", "Compatta intestazione",
+        ["Carica l'export di Atelier con l'intestazione su più righe (le taglie di ogni tabella nelle righe sopra "
+         "le etichette Negozio, ModelloVariante, …, <b>Evidence</b>).",
+         "Come la macro <i>Compatta_righe_intestazione</i>: per ogni colonna dopo Evidence le righe sopra si uniscono "
+         "dall'alto in basso, andando a capo, nella riga delle etichette; le righe sopra si tolgono e l'intestazione "
+         "diventa la riga 1, in grassetto. Si scarica il file con lo stesso nome."],
+        ".xlsx,.xlsm,.xls", ci.elabora, ci.nome_risultato, bottone="Compatta l'intestazione",
+        scarica_testo="Scarica il file compattato"))
     from portale.strumenti import esporta_foto as ef
     app.register_blueprint(crea_blueprint(
         "esporta_foto", "/strumenti/esporta-foto", "Esporta foto da ordine",

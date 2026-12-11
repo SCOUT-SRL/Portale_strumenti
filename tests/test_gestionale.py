@@ -74,6 +74,17 @@ def test_colonne_vista_liste_prelievo(fonte):
     assert {"Lista", "Ubicazione1", "ModelloVariante", "Taglia", "MM_QTA"} <= {r["name"] for r in righe}
 
 
+def test_colonne_vista_prospetto_esistenze(fonte):
+    """Solo i metadati (vista pesante, 85 s): ci sono le colonne che config.yaml fa aggiornare nel FILE DEI SALDI."""
+    from shared.config_loader import ConfigLoader
+    from portale.strumenti.prospetto_saldi import Regole, norm
+    regole = Regole.da_config(ConfigLoader(BASE / "config.yaml").load()["strumenti"]["prospetto_saldi"])
+    righe = fonte._leggi("SELECT c.name FROM Viste_di_servizio.sys.columns c "
+                         "WHERE c.object_id = OBJECT_ID('Viste_di_servizio.dbo.Prospetto_Esistenze')")
+    nomi = {norm(r["name"]) for r in righe}
+    assert {norm(n) for n in [regole.chiave] + regole.aggiornate} <= nomi
+
+
 def test_tabelle_taglie(fonte):
     """Taglie attive in ordine TR_ORDINE: la S come nella TabelleTaglie.xls, la F con le mezze misure."""
     t = fonte.tabelle_taglie()
