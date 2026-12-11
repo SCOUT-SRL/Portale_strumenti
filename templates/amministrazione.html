@@ -2,113 +2,94 @@
 {% block titolo %}Permessi · Portale strumenti{% endblock %}
 {% block contenuto %}
 <h1>Permessi</h1>
-<p class="nota">I gruppi sono <strong>del portale</strong>, scollegati dai gruppi di Active Directory: si creano e si
-riempiono qui. Uno strumento lo vede chi è amministratore, chi è in un gruppo assegnato a uno dei suoi reparti, chi è
-in un gruppo assegnato allo strumento o tra i suoi utenti. Ogni modifica vale subito e resta nello storico.
+<p class="nota">Ogni strumento si assegna alle singole persone (nome di accesso a Windows). Ognuno vede nella pagina
+iniziale solo gli strumenti assegnati a lui, divisi per reparto. Ogni modifica vale subito e resta nello storico.
 Un utente nuovo si controlla in AD (deve esistere nel dominio).
-Amministratori (solo in config.yaml): {{ amministratori|join(', ') or 'nessuno' }}.</p>
+Amministratori (solo in config.yaml, vedono tutto): {{ amministratori|join(', ') or 'nessuno' }}.</p>
 
 {% with messaggi = get_flashed_messages(with_categories=true) %}
   {% for cat, m in messaggi %}<div class="avviso {{ 'errore' if cat == 'errore' }}">{{ m }}</div>{% endfor %}
 {% endwith %}
 
-<p class="indice"><a href="#prova">Prova utente</a> · <a href="#gruppi">Gruppi</a> · <a href="#reparti">Reparti</a> ·
-  <a href="#strumenti">Strumenti</a> · <a href="#storico">Storico</a> · <a href="#copia">Esporta / importa</a></p>
+<p class="indice"><a href="#griglia">Utenti e strumenti</a> · <a href="#utente">Scheda utente</a> ·
+  <a href="#strumenti">Scheda strumento</a> · <a href="#storico">Storico</a> · <a href="#copia">Esporta / importa</a></p>
 
-<h2 id="prova">Prova utente</h2>
-<form method="get" action="{{ url_for('amministrazione.pagina') }}#prova" class="riga-permessi">
-  <input type="text" name="prova" value="{{ prova.testo if prova else '' }}" placeholder="nome di accesso, es. rmosca" size="30">
-  <button type="submit">Mostra cosa vede</button>
-</form>
-{% if prova %}
-  {% if prova.errore %}<div class="avviso errore">{{ prova.errore }}</div>
-  {% else %}
-  {% if prova.esiste is false %}<div class="avviso errore">{{ prova.login }} non esiste nel dominio.</div>
-  {% elif prova.esiste is none %}<div class="avviso">Non sono riuscito a controllare in AD se {{ prova.login }} esiste.</div>{% endif %}
-  <p><strong>{{ prova.login }}</strong> vede {{ prova.vede }} strumenti su {{ prova.strumenti|length }}
-    {%- if prova.sezioni %}, nelle sezioni {{ prova.sezioni|join(', ') }}{% endif %}.
-    Gruppi del portale: {{ prova.gruppi|join(', ') or 'nessuno' }}.</p>
-  <table class="tabella">
-    <thead><tr><th>Strumento</th><th>Lo vede?</th><th>Perché</th></tr></thead>
+<h2 id="griglia">Utenti e strumenti</h2>
+<p class="nota">Una riga per utente, una colonna per strumento. Per togliere una persona dal portale togliere tutte le
+sue spunte. Per aggiungerne una: ultima riga.</p>
+<form method="post" action="{{ url_for('amministrazione.salva_griglia') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="griglia-scorre">
+  <table class="tabella griglia-permessi">
+    <thead>
+      <tr><th></th>{% for nome, n in intestazioni %}<th colspan="{{ n }}" class="reparto">{{ nome }}</th>{% endfor %}<th></th></tr>
+      <tr><th>Utente</th>
+        {% for s in colonne %}<th class="verticale" title="{{ s.nome }}"><span>{{ s.nome }}</span></th>{% endfor %}
+        <th>N.</th></tr>
+    </thead>
     <tbody>
-    {% for s in prova.strumenti %}
-      <tr><td>{{ s.nome }}</td><td>{{ 'sì' if s.motivi else 'no' }}</td><td>{{ s.motivi|join('; ') }}</td></tr>
+    {% for r in griglia %}
+      <tr>
+        <td><a href="{{ url_for('amministrazione.pagina', utente=r.login) }}#utente">{{ r.login }}</a>
+          <input type="hidden" name="righe" value="{{ r.login }}"></td>
+        {% for s in colonne %}<td class="centro"><input type="checkbox" name="p" value="{{ r.login }}|{{ s.id }}"
+          title="{{ r.login }} · {{ s.nome }}" {{ 'checked' if s.id in r.ha }}></td>{% endfor %}
+        <td class="centro">{{ r.ha|length }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ colonne|length + 2 }}">Nessun utente.</td></tr>
     {% endfor %}
+      <tr class="riga-nuovo">
+        <td><input type="text" name="nuovo_utente" placeholder="nuovo utente, es. rmosca" size="18"></td>
+        {% for s in colonne %}<td class="centro"><input type="checkbox" name="nuovo" value="{{ s.id }}" title="nuovo · {{ s.nome }}"></td>{% endfor %}
+        <td></td>
+      </tr>
+      <tr><th>Utenti</th>{% for s in colonne %}<td class="centro">{{ s.utenti|length }}</td>{% endfor %}<td></td></tr>
     </tbody>
   </table>
+  </div>
+  <button type="submit">Salva</button>
+</form>
+
+<h2 id="utente">Scheda utente</h2>
+<form method="get" action="{{ url_for('amministrazione.pagina') }}#utente" class="riga-permessi">
+  <input type="text" name="utente" value="{{ scheda.testo if scheda else '' }}" placeholder="nome di accesso, es. rmosca"
+         size="30" list="utenti-noti">
+  <button type="submit">Mostra</button>
+</form>
+{% if scheda %}
+  {% if scheda.errore %}<div class="avviso errore">{{ scheda.errore }}</div>
+  {% else %}
+  {% if scheda.esiste is false %}<div class="avviso errore">{{ scheda.login }} non esiste nel dominio.</div>
+  {% elif scheda.esiste is none %}<div class="avviso">Non sono riuscito a controllare in AD se {{ scheda.login }} esiste.</div>{% endif %}
+  <p><strong>{{ scheda.login }}</strong>{% if scheda.amministratore %} (amministratore: vede tutto){% endif %} vede
+    {{ scheda.vede }} strumenti su {{ strumenti|length }}
+    {%- if scheda.sezioni %}, nelle sezioni {{ scheda.sezioni|join(', ') }}{% endif %}.</p>
+  {% if scheda.esiste is not false %}
+  <form method="post" action="{{ url_for('amministrazione.salva_utente') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="utente" value="{{ scheda.login }}">
+    {% for s in strumenti %}<label class="spunta-riga"><input type="checkbox" name="strumenti" value="{{ s.id }}"
+      {{ 'checked' if s.id in scheda.ha }}> {{ s.nome }} <span class="nota">({{ s.nomi_sezioni|join(', ') }})</span></label>{% endfor %}
+    <button type="submit">Salva</button>
+  </form>
+  <form method="post" action="{{ url_for('amministrazione.vedi_come') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="utente" value="{{ scheda.login }}">
+    <button type="submit" class="secondario">Entra come {{ scheda.login }}</button>
+  </form>
+  {% endif %}
   {% endif %}
 {% endif %}
 
-<h2 id="gruppi">Gruppi</h2>
-{% for g in gruppi %}
-<section class="scheda-permessi" id="g-{{ loop.index }}">
-  <form method="post" action="{{ url_for('amministrazione.salva_gruppo') }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="nome" value="{{ g.nome }}">
-    <div class="riga-permessi"><label><strong>Nome</strong> <input type="text" name="nuovo_nome" value="{{ g.nome }}" size="28"></label>
-      <label>Descrizione <input type="text" name="descrizione" value="{{ g.descrizione }}" size="46"></label></div>
-    <div><label><strong>Membri</strong> ({{ g.membri|length }}, nomi di accesso separati da virgola o a capo):<br>
-      <textarea name="membri" rows="2" cols="80">{{ g.membri|join(', ') }}</textarea></label></div>
-    <p class="nota">Usato in: {{ g.usato|join('; ') or 'nessun reparto o strumento' }}.</p>
-    <button type="submit">Salva</button>
-  </form>
-  <form method="post" action="{{ url_for('amministrazione.elimina_gruppo') }}"
-        onsubmit="return confirm('Eliminare il gruppo {{ g.nome|e }}?{% if g.usato %} Verrà tolto anche da: {{ g.usato|join('; ')|e }}.{% endif %}');">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="nome" value="{{ g.nome }}">
-    {% if g.usato %}<input type="hidden" name="conferma" value="1">{% endif %}
-    <button type="submit" class="secondario">Elimina il gruppo</button>
-  </form>
-</section>
-{% else %}
-<p>Nessun gruppo.</p>
-{% endfor %}
-<section class="scheda-permessi">
-  <h3>Nuovo gruppo</h3>
-  <form method="post" action="{{ url_for('amministrazione.nuovo_gruppo') }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="riga-permessi"><label><strong>Nome</strong> <input type="text" name="nome" size="28" required></label>
-      <label>Descrizione <input type="text" name="descrizione" size="46"></label></div>
-    <div><label><strong>Membri</strong>:<br><textarea name="membri" rows="2" cols="80"></textarea></label></div>
-    <button type="submit">Crea il gruppo</button>
-  </form>
-</section>
-
-<h2 id="reparti">Reparti</h2>
-<p class="nota">Chi è in un gruppo del reparto vede tutti gli strumenti assegnati al reparto.</p>
-<table class="tabella">
-  <thead><tr><th>Reparto</th><th>Gruppi</th></tr></thead>
-  <tbody>
-  {% for r in reparti %}
-    <tr id="r-{{ r.id }}">
-      <td>{{ r.nome }}</td>
-      <td>
-        <form method="post" action="{{ url_for('amministrazione.salva_reparto', id_reparto=r.id) }}">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          {% for g in gruppi %}<label class="spunta"><input type="checkbox" name="gruppi" value="{{ g.nome }}"
-            {{ 'checked' if g.nome in r.gruppi }}> {{ g.nome }}</label>{% endfor %}
-          <button type="submit">Salva</button>
-        </form>
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-<h2 id="strumenti">Strumenti</h2>
+<h2 id="strumenti">Scheda strumento</h2>
 {% for s in strumenti %}
 <section class="scheda-permessi" id="s-{{ s.id }}">
-  <h3>{{ s.nome }}</h3>
+  <h3>{{ s.nome }} <span class="nota">({{ s.utenti|length }} utenti)</span></h3>
   <form method="post" action="{{ url_for('amministrazione.salva_strumento', id_strumento=s.id) }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div><strong>Reparti:</strong>
-      {% for r in reparti %}<label class="spunta"><input type="checkbox" name="reparti" value="{{ r.id }}"
-        {{ 'checked' if r.id in s.reparti }}> {{ r.nome }}</label>{% endfor %}</div>
     <div><strong>Compare nella pagina iniziale in:</strong>
       {% for r in reparti %}<label class="spunta"><input type="checkbox" name="sezioni" value="{{ r.id }}"
         {{ 'checked' if r.id in s.sezioni }}> {{ r.nome }}</label>{% endfor %}</div>
-    <div><strong>Gruppi solo per questo strumento:</strong>
-      {% for g in gruppi %}<label class="spunta"><input type="checkbox" name="gruppi" value="{{ g.nome }}"
-        {{ 'checked' if g.nome in s.gruppi }}> {{ g.nome }}</label>{% else %}nessun gruppo{% endfor %}</div>
-    <div><label><strong>Utenti (nome di accesso a Windows):</strong><br>
+    <div><label><strong>Utenti</strong> (nomi di accesso separati da virgola o a capo):<br>
       <textarea name="utenti" rows="2" cols="80">{{ s.utenti|join(', ') }}</textarea></label></div>
     <button type="submit">Salva</button>
   </form>
@@ -129,11 +110,11 @@ Amministratori (solo in config.yaml): {{ amministratori|join(', ') or 'nessuno' 
 </table>
 
 <h2 id="copia">Esporta / importa</h2>
-<p class="nota">Copia di sicurezza di gruppi e permessi (file .json). Importare sostituisce tutti i gruppi e i
-permessi attuali con quelli del file.</p>
+<p class="nota">Copia di sicurezza dei permessi (file .json). Importare sostituisce tutti i permessi attuali con
+quelli del file (va bene anche un'esportazione fatta prima della 0.12.0, con i gruppi: si sciolgono in utenti).</p>
 <p><a class="bottone" href="{{ url_for('amministrazione.esporta') }}">Esporta</a></p>
 <form method="post" action="{{ url_for('amministrazione.importa') }}" enctype="multipart/form-data"
-      onsubmit="return confirm('Sostituire tutti i gruppi e i permessi con quelli del file?');" class="riga-permessi">
+      onsubmit="return confirm('Sostituire tutti i permessi con quelli del file?');" class="riga-permessi">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="file" name="file" accept=".json">
   <button type="submit">Importa</button>

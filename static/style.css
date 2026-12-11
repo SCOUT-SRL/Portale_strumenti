@@ -18,6 +18,7 @@ h2 { font-size: 18px; margin: 0 0 12px; }
   border-radius: 8px; text-decoration: none; color: var(--testo); }
 .scheda:hover { border-color: var(--accento); background: var(--accento-chiaro); }
 .scheda span { color: var(--tenue); font-size: 13px; }
+.scheda .reparti-scheda { margin-top: auto; color: var(--accento); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
 .riquadro { background: var(--carta); border: 1px solid var(--bordo); border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; }
 .briciole { color: var(--tenue); font-size: 13px; margin: 0; }
 .briciole a { color: var(--tenue); }
@@ -38,11 +39,26 @@ table.dati td { padding: 4px 0; }
 .num { text-align: right; }
 .codici { font-family: Consolas, monospace; font-size: 13px; word-break: break-word; }
 details { margin: 8px 0; }
+.vedi-come { display: inline-flex; gap: 4px; margin-left: 12px; align-items: center; }
+.vedi-come input[type=text] { padding: 4px 6px; font-size: 13px; border-radius: 4px; border: 1px solid var(--bordo); }
+.vedi-come button { padding: 4px 10px; font-size: 13px; }
+.fascia-vedi-come { background: #ffe08a; color: #4a3500; padding: 8px 24px; display: flex; gap: 16px;
+  align-items: center; justify-content: center; flex-wrap: wrap; font-size: 14px; }
+.fascia-vedi-come form { margin: 0; }
+.fascia-vedi-come button { padding: 4px 12px; font-size: 13px; }
 .spunta { display: inline-block; margin: 4px 14px 4px 0; }
 .scheda-permessi { background: var(--carta); border: 1px solid var(--bordo); border-radius: 6px; padding: 8px 16px 12px; margin: 12px 0; }
 .scheda-permessi h3 { margin: 4px 0; }
 .scheda-permessi form > div { margin: 6px 0; }
 .scheda-permessi form + form { margin-top: 6px; }
+.spunta-riga { display: block; margin: 3px 0; }
+.griglia-scorre { overflow-x: auto; margin-bottom: 8px; }
+.griglia-permessi td.centro { text-align: center; }
+.griglia-permessi th.reparto { text-align: center; border-left: 2px solid var(--bordo); }
+.griglia-permessi th.verticale { vertical-align: bottom; padding: 4px 2px; }
+.griglia-permessi th.verticale span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: normal; }
+.griglia-permessi tbody tr:hover { background: #fff6d5; }
+.griglia-permessi .riga-nuovo td { background: #eef5ee; }
 .riga-permessi { display: flex; gap: 8px; }
 button.secondario { background: var(--carta); color: var(--accento); border: 1px solid var(--accento); padding: 6px 12px; font-size: 13px; }
 @media (max-width: 600px) { main { padding: 12px 16px; } .barra { padding: 10px 16px; } }

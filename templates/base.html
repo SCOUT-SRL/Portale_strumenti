@@ -13,8 +13,26 @@
       {% if amministratore %}<a href="{{ url_for('registro') }}">Registro d'uso</a>
       <a href="{{ url_for('amministrazione.pagina') }}">Permessi</a>{% endif %}
       {% if utente %}<span class="utente">{{ utente }}</span>{% endif %}
+      {% if amministratore %}
+      <form method="post" action="{{ url_for('amministrazione.vedi_come') }}" class="vedi-come" title="Vedi il portale come un altro utente">
+        <input type="hidden" name="csrf" value="{{ csrf_admin }}">
+        <input type="text" name="utente" list="utenti-noti" placeholder="Vedi come…" size="12" aria-label="Vedi come un altro utente">
+        <datalist id="utenti-noti">{% for u in utenti_noti %}<option value="{{ u }}">{% endfor %}</datalist>
+        <button type="submit">Vedi</button>
+      </form>
+      {% endif %}
     </nav>
   </header>
+  {% if vedi_come %}
+  <div class="fascia-vedi-come">
+    Stai vedendo il portale come <strong>{{ vedi_come }}</strong>: pagina iniziale e strumenti seguono i suoi permessi
+    (il registro d'uso resta a tuo nome).
+    <form method="post" action="{{ url_for('amministrazione.fine_vedi_come') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_admin }}"><input type="hidden" name="torna" value="{{ request.path }}">
+      <button type="submit">Torna a {{ utente }}</button>
+    </form>
+  </div>
+  {% endif %}
   <main>
     {% block contenuto %}{% endblock %}
   </main>

@@ -23,13 +23,22 @@ CREATE TABLE IF NOT EXISTS modifiche_permessi (
     id INTEGER PRIMARY KEY,
     quando TEXT NOT NULL,
     login TEXT NOT NULL,
-    voce TEXT NOT NULL,           -- 'reparto <id>' | 'strumento <id>'
-    campo TEXT NOT NULL,          -- gruppi | reparti | utenti
+    voce TEXT NOT NULL,           -- 'utente <login>' | 'strumento <nome>' | 'permessi' (fino alla 0.11: gruppi, reparti)
+    campo TEXT NOT NULL,          -- strumenti | sezioni | utenti | importati | convertiti
     prima TEXT,
     dopo TEXT,
     nota TEXT
 );
 """
+
+
+def _vedi_come() -> str | None:
+    """Utente simulato con "Vedi come", se la scrittura avviene durante una richiesta web."""
+    try:
+        from flask import has_request_context, session
+        return session.get("vedi_come") if has_request_context() else None
+    except ImportError:
+        return None
 
 
 class Registro:
@@ -45,6 +54,9 @@ class Registro:
 
     def scrivi(self, login: str, strumento: str, file: str, esito: str, dettaglio: str = "",
                secondi: float | None = None) -> None:
+        come = _vedi_come()
+        if come and come != login:                           # amministratore che simula un altro utente
+            dettaglio = f"[come {come}] {dettaglio or ''}".strip()
         with self._lock, self._conn() as cn:
             cn.execute("INSERT INTO uso (quando, login, strumento, file, esito, dettaglio, secondi) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?)",

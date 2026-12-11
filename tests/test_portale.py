@@ -49,19 +49,37 @@ def test_login_da_principal():
 
 
 def test_permessi():
-    gruppi = {g: {"membri": m["membri"]} for g, m in con_gruppi({}, GRUPPI)["gruppi_iniziali"].items()}
-    p = Permessi(dict(amministratori=["capo"], gruppi=gruppi, reparti=CFG["reparti"], strumenti=CFG["strumenti"]),
+    p = Permessi(dict(amministratori=["capo"], reparti=CFG["reparti"],
+                      strumenti={"info_articoli_foto": {"sezioni": ["prodotto"], "utenti": ["prod", "ospite"]},
+                                 "esporta_foto": {"sezioni": ["logistica", "prodotto"], "utenti": ["ospite"]}}),
                  STRUMENTI)
     assert p.puo_usare("capo", "info_articoli_foto")                           # amministratore
-    assert p.puo_usare("prod", "info_articoli_foto")                           # gruppo del reparto (maiuscole)
-    assert p.puo_usare("spec", "info_articoli_foto")                           # gruppo dello strumento
-    assert p.puo_usare("OSPITE", "info_articoli_foto")                         # utente dello strumento
-    assert not p.puo_usare("logi", "info_articoli_foto")                       # altro reparto
-    assert not p.puo_usare("nessuno", "info_articoli_foto")
+    assert p.puo_usare("PROD", "info_articoli_foto")                           # utente (maiuscole indifferenti)
+    assert not p.puo_usare("prod", "esporta_foto") and not p.puo_usare("logi", "info_articoli_foto")
     assert not p.puo_usare("capo", "inesistente")
     assert [r for r, _ in p.home("prod")] == ["Prodotto"]
+    assert [(r, [s.id for s in ss]) for r, ss in p.home("ospite")] == \
+        [("Prodotto", ["info_articoli_foto", "esporta_foto"]), ("Logistica", ["esporta_foto"])]
     assert p.home("logi") == []
-    assert p.gruppi_di("PROD") == ["Domain Users", "portale_prodotto"]
+    # pagina iniziale: elenco unico alfabetico, ogni strumento una volta con i suoi reparti
+    assert [(s.nome, r) for s, r in p.elenco("ospite")] == \
+        [("Esporta foto da ordine", ["Logistica", "Prodotto"]), ("Info articoli e foto", ["Prodotto"])]
+    assert [s.nome for s, _ in p.elenco("capo")] == sorted((s.nome for s in STRUMENTI), key=str.casefold)
+    assert p.elenco("logi") == []
+    assert p.strumenti_di("Ospite") == ["info_articoli_foto", "esporta_foto"] and p.strumenti_di("capo") == []
+    assert p.utenti_assegnati() == ["ospite", "prod"] and p.utenti_noti() == ["capo", "ospite", "prod"]
+
+
+def test_home_senza_ripetizioni(crea):
+    app = crea()
+    a = app.extensions["portale"]["archivio_permessi"]
+    a.salva_strumento("esporta_foto", ["prodotto", "logistica"], ["prod"], "capo")
+    a.salva_strumento("info_articoli_foto", ["prodotto", "logistica"], ["prod"], "capo")
+    app.extensions["portale"]["ricarica_permessi"]()
+    html = _client(app, "prod").get("/").get_data(as_text=True)
+    assert html.count("<strong>Info articoli e foto</strong>") == 1 and "<h2>" not in html
+    assert html.index("Esporta foto da ordine") < html.index("Info articoli e foto")
+    assert 'class="reparti-scheda">Prodotto · Logistica</small>' in html
 
 
 def test_senza_utente_chiede_negotiate(crea):

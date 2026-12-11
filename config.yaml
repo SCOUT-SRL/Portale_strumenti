@@ -18,87 +18,58 @@ accesso:
   amministratori: [gvalente]     # vedono tutti gli strumenti, il registro d'uso e la pagina Permessi
 
 # ---------------------------------------------------------------------
-#  PERMESSI (dall'11/12/2026): gruppi del portale, scollegati da AD, gestiti SOLO dalla pagina
-#  /amministrazione (voce "Permessi") e salvati in data/permessi.json. Le voci `gruppi` dei reparti,
-#  `gruppi_iniziali` e reparti/sezioni/gruppi/utenti degli strumenti qui sotto servono UNA VOLTA SOLA:
-#  al primo avvio, se data/permessi.json non c'è. Cambiarle dopo non ha effetto: usare la pagina.
-#  Restano validi da qui: amministratori, elenco dei reparti (id, nome) e le altre impostazioni.
+#  PERMESSI (dalla 0.12.0, 11/12/2026): niente gruppi, ogni strumento si assegna ai singoli utenti dalla
+#  pagina /amministrazione (voce "Permessi"); i dati stanno in data/permessi.json. `sezioni` e `utenti` degli
+#  strumenti qui sotto servono UNA VOLTA SOLA: al primo avvio, se data/permessi.json non c'è. Cambiarli dopo
+#  non ha effetto: usare la pagina. Restano validi da qui: amministratori, elenco dei reparti e le altre
+#  impostazioni degli strumenti (nomi_negozi, colonne del prospetto saldi).
 # ---------------------------------------------------------------------
 
-# Reparti: sezioni della pagina iniziale. Chi è in uno dei gruppi del reparto vede gli strumenti del reparto.
+# Reparti: sezioni della pagina iniziale. Ognuno vede i reparti dove ha almeno uno strumento.
 reparti:
-  - {id: prodotto,        nome: Prodotto,                     gruppi: [Prodotto]}
-  - {id: ordini_marca,    nome: Ordini marca,                 gruppi: [Ordini marca]}
-  - {id: distribuzione,   nome: Distribuzione e spostamenti,  gruppi: [Distribuzione]}
-  - {id: visual,          nome: Visual e negozi,              gruppi: []}
-  - {id: logistica,       nome: Logistica,                    gruppi: [Logistica]}
-  - {id: b2b,             nome: B2B,                          gruppi: []}
-  - {id: amministrazione, nome: Amministrazione e e-commerce, gruppi: []}
+  - {id: prodotto,        nome: Prodotto}
+  - {id: ordini_marca,    nome: Ordini marca}
+  - {id: distribuzione,   nome: Distribuzione e spostamenti}
+  - {id: visual,          nome: Visual e negozi}
+  - {id: logistica,       nome: Logistica}
+  - {id: b2b,             nome: B2B}
+  - {id: amministrazione, nome: Amministrazione e e-commerce}
 
-# Gruppi iniziali (11/12/2026): chi usa oggi le macro (catalogo Macro_resoconto_per_postazione del 01/12)
-# e, per Ordini marca e Capienza, i membri dei gruppi AD Prodotto_Marca e Controllo_capienza_espositiva letti
-# l'11/12/2026 (da lì in poi non seguono più AD).
-gruppi_iniziali:
-  Ordini marca:
-    descrizione: Ufficio ordini marca (come il gruppo AD Prodotto_Marca all'11/12/2026)
-    membri: [cbolla, fnanetti, nvisani, ndelfrate, ordinimarca, rmosca, scostella]
-  Prodotto:
-    descrizione: Chi usa Info articoli e foto fuori da Ordini marca
-    membri: [arossetto, bbenini, czocca, frossetti, frnanetti, gpoluzzi, llavalle, mpoluzzi, mtosatto, tfabrizi]
-  Distribuzione:
-    descrizione: Spostamenti tra negozi, fogli per negozio, .atecodtag
-    membri: [cbolla, llavalle, nvisani, rmosca, scostella]
-  Logistica:
-    descrizione: Liste di prelievo ed etichette ubicazioni
-    membri: [mmarangoni, logistica]
-  Capienza espositiva:
-    descrizione: Controllo capienza (come il gruppo AD Controllo_capienza_espositiva all'11/12/2026)
-    membri: [bbenini, cbolla, fnanetti, gpoluzzi, mpoluzzi, nvisani, rmosca, scostella, tfabrizi]
-
-# Strumenti: `reparti` i cui gruppi danno accesso, `gruppi`/`utenti` abilitati solo a quello strumento,
-# `sezioni` dove compare nella pagina iniziale (se manca: i suoi reparti). Valgono solo al primo avvio.
+# Strumenti: `sezioni` dove compare nella pagina iniziale e `utenti` (primo avvio). Utenti = chi ha la macro a
+# menu nel censimento del 01/12/2026 (Macro_resoconto_per_postazione), allineati l'11/12/2026 su richiesta
+# dell'utente; Controllo capienza = membri del gruppo AD Controllo_capienza_espositiva (decisione del 01/12).
 strumenti:
   info_articoli_foto:
-    reparti: [prodotto, ordini_marca]
-    gruppi: []
-    utenti: []
-  riepilogo_ordine:                   # usata da Bolla, F. Nanetti, Visani, Delfrate, ordinimarca, Mosca, Costella
-    reparti: [ordini_marca, prodotto]
-    gruppi: []
-    utenti: []
-  atecodtag:                          # usata da Bolla, F. Nanetti, La Valle, Visani, ordinimarca, Mosca, Costella
-    reparti: [ordini_marca, distribuzione]
-    gruppi: []
-    utenti: []
-  esporta_foto:                       # usata da Bolla, Mosca, Costella, F. Nanetti, Visani, ordinimarca
-    reparti: [ordini_marca, prodotto]
-    gruppi: []
-    utenti: []
-  export_paypal:                      # macro di Ester Galassi: abilitata subito anche per utente
-    reparti: [amministrazione]
-    gruppi: []
+    sezioni: [prodotto, ordini_marca]
+    utenti: [arossetto, bbenini, cbolla, czocca, fnanetti, frnanetti, frossetti, gpoluzzi, llavalle, mpoluzzi,
+             mtosatto, ndelfrate, nvisani, ordinimarca, rmosca, scostella, tfabrizi]
+  riepilogo_ordine:
+    sezioni: [ordini_marca, prodotto]
+    utenti: [cbolla, fnanetti, ndelfrate, nvisani, ordinimarca, rmosca, scostella]
+  atecodtag:
+    sezioni: [ordini_marca, distribuzione]
+    utenti: [cbolla, fnanetti, llavalle, nvisani, ordinimarca, rmosca, scostella]
+  esporta_foto:
+    sezioni: [ordini_marca, prodotto]
+    utenti: [cbolla, fnanetti, nvisani, ordinimarca, rmosca, scostella]
+  export_paypal:                      # macro di Ester Galassi
+    sezioni: [amministrazione]
     utenti: [egalassi]
   vendite_ecommerce:
-    reparti: [amministrazione]
-    gruppi: []
+    sezioni: [amministrazione]
     utenti: [egalassi]
   controllo_capienza:                 # decisione 01/12/2026: chi ha la cartella capienze (gruppo AD ricopiato)
     sezioni: [visual]
-    reparti: []
-    gruppi: [Capienza espositiva]
-    utenti: []
+    utenti: [bbenini, cbolla, fnanetti, gpoluzzi, mpoluzzi, nvisani, rmosca, scostella, tfabrizi]
   liste_prelievo:                     # usata da Marcello Marangoni
-    reparti: [logistica]
-    gruppi: []
-    utenti: []
+    sezioni: [logistica]
+    utenti: [mmarangoni]
   spostamenti:                        # usate da Bolla, La Valle, Visani, Mosca, Costella
-    reparti: [distribuzione]
-    gruppi: []
-    utenti: []
-  fogli_per_negozio:                  # usata da Bolla, Visani, Mosca
-    reparti: [distribuzione]
-    gruppi: []
-    utenti: []
+    sezioni: [distribuzione]
+    utenti: [cbolla, llavalle, nvisani, rmosca, scostella]
+  fogli_per_negozio:                  # usata da Bolla, La Valle, Visani, Mosca
+    sezioni: [distribuzione]
+    utenti: [cbolla, llavalle, nvisani, rmosca]
     nomi_negozi:                      # nome scritto nella lista -> nome del negozio (maiuscole indifferenti);
       REGGIOEMILIA: REGGIO EMILIA     # elenco della macro, da aggiornare quando cambiano i negozi.
       REGGIO: REGGIO EMILIA           # Si applica al riavvio del portale.
@@ -115,8 +86,6 @@ strumenti:
       SIENA2: SIENA
   prospetto_saldi:                    # macro AggiornaProspettoSaldi di Roberta Mosca: solo lei (11/12/2026)
     sezioni: [ordini_marca]
-    reparti: []
-    gruppi: []
     utenti: [rmosca]
     colonna_chiave: ModelloVariante
     # colonne aggiornate dalla vista Prospetto_Esistenze (stessi nomi nella vista e nel FILE DEI SALDI): vista,
@@ -132,14 +101,11 @@ strumenti:
     colonne_data:                     # vuote se il ModelloVariante non è più nella vista
       - DATA LAST ACQ
   salva_atecod:                       # macro SalvaAtecod del profilo condiviso b2b (PC VENDITA)
-    reparti: [b2b]
-    gruppi: []
+    sezioni: [b2b]
     utenti: [b2b]
   compatta_intestazione:              # macro di Macro_marca (Ordini marca)
-    reparti: [ordini_marca]
-    gruppi: []
-    utenti: []
+    sezioni: [ordini_marca]
+    utenti: [cbolla]
   etichette_ubicazioni:               # usata dai profili condivisi Logistica, marca, marca2
-    reparti: [logistica, ordini_marca]
-    gruppi: []
-    utenti: [marca, marca2]
+    sezioni: [logistica, ordini_marca]
+    utenti: [logistica, marca, marca2]

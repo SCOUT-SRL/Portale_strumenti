@@ -5,8 +5,8 @@ Il browser manda da solo l'utente di dominio (Negotiate: Kerberos dai PC del dom
 ai siti della zona Intranet locale. Sul server il portale gira con l'utente di sistema (LocalSystem):
 Kerberos cifra il ticket con la chiave del computer. Stesso schema provato per Liste residue (11/2026).
 
-Dall'11/12/2026 i permessi usano i gruppi del portale, non quelli di AD: all'accesso non si legge più niente
-da AD. NetUserGetGroups resta solo per controllare che un login scritto dall'amministratore esista.
+Dall'11/12/2026 i permessi sono del portale (dalla 0.12.0 assegnati ai singoli utenti), non dai gruppi AD:
+all'accesso non si legge più niente da AD. NetUserGetGroups resta solo per controllare che un login scritto dall'amministratore esista.
 """
 
 from __future__ import annotations

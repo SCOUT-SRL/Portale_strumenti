@@ -93,7 +93,8 @@ class FonteFinta:
 
 
 def con_gruppi(cfg: dict, gruppi_per_utente: dict) -> dict:
-    """Configurazione di prova con i gruppi del portale ricavati da {login: [gruppi]} (gruppi_iniziali)."""
+    """Configurazione di prova nel vecchio formato con i gruppi, da {login: [gruppi]} (gruppi_iniziali): al primo
+    avvio l'archivio dei permessi li scioglie in utenti per strumento (0.12.0)."""
     gi: dict = {}
     for login, gruppi in gruppi_per_utente.items():
         for g in gruppi:
@@ -103,10 +104,10 @@ def con_gruppi(cfg: dict, gruppi_per_utente: dict) -> dict:
 
 
 def verifica_finta(login: str) -> bool:
-    """Al posto del controllo in AD: esistono tutti tranne 'fantasma'; 'dcgiu' simula il controller che non risponde."""
+    """Al posto del controllo in AD: esistono tutti tranne 'fantasma...'; 'dcgiu' simula il controller che non risponde."""
     if login == "dcgiu":
         raise OSError("DsGetDcName: errore 1355")
-    return login != "fantasma"
+    return not login.startswith("fantasma")
 
 
 def articolo(modello, variante, **campi):

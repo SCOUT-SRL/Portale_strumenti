@@ -1,6 +1,6 @@
 # Portale strumenti
 
-Strumenti web al posto delle macro Excel dei colleghi, divisi per reparto e visibili in base ai gruppi del portale (pagina Permessi).
+Strumenti web al posto delle macro Excel dei colleghi, divisi per reparto e visibili a chi li ha assegnati (pagina Permessi).
 Nasce dal censimento delle macro della sede (`Varie/Macro_resoconto_per_postazione`, catalogo del
 01/12/2026): 16 macro da portare nel portale. **Ogni strumento si rifà da zero**, senza appoggiarsi ai
 tool già esistenti che fanno cose simili (decisione del 01/12/2026).
@@ -9,55 +9,57 @@ tool già esistenti che fanno cose simili (decisione del 01/12/2026).
 - Accesso con l'utente Windows (Negotiate/Kerberos, servizio come LocalSystem), nessuna password.
 - Gestionale in **sola lettura** con l'utenza di `shared/secrets.yaml`; nessuna credenziale nel codice.
 
-## Reparti, gruppi e permessi (pagina "Permessi")
+## Permessi per utente (pagina "Permessi")
 
-**Dall'11/12/2026 (0.10.0) i gruppi sono del portale, scollegati dai gruppi AD** (decisione dell'utente): si creano,
-si riempiono e si assegnano **solo** dalla pagina `/amministrazione` (voce "Permessi", solo amministratori).
-AD serve ancora per riconoscere chi entra (accesso Windows) e per controllare, in sola lettura, che un login
-inserito esista; all'accesso non si legge più nessun gruppo.
+**Dalla 0.12.0 (11/12/2026) niente gruppi: ogni strumento si assegna alle singole persone** (decisione dell'utente,
+i gruppi della 0.10/0.11 creavano confusione). Si gestisce **solo** dalla pagina `/amministrazione` (voce "Permessi",
+solo amministratori). AD serve per riconoscere chi entra (accesso Windows) e per controllare, in sola lettura, che un
+login inserito esista; all'accesso non si legge niente da AD.
 
-Uno strumento lo vede chi:
-- è tra gli **amministratori** (`config.yaml` → `accesso.amministratori`: vedono tutto);
-- è in un **gruppo assegnato a uno dei reparti** dello strumento;
-- è in un **gruppo assegnato allo strumento**, o tra i suoi **utenti**.
+Uno strumento lo vede chi è tra i suoi **utenti** o è **amministratore** (`config.yaml` → `accesso.amministratori`:
+vede tutto). **Pagina iniziale** (0.12.1, decisione dell'11/12/2026): un solo elenco alfabetico degli strumenti che
+l'utente può usare, ognuno una volta sola, con i suoi reparti scritti piccoli sulla scheda (prima ogni strumento si
+ripeteva sotto ogni reparto). I reparti dello strumento (almeno uno) si scelgono nella scheda strumento.
 
-Lo strumento compare nella pagina iniziale nelle sue **sezioni** (reparti), scelte nella pagina (almeno una).
+Nella pagina, tre modi di guardare la stessa cosa:
+- **Utenti e strumenti**: griglia con una riga per utente e una colonna per strumento (colonne raggruppate per
+  reparto), una spunta per incrocio, un solo "Salva". Per togliere una persona dal portale si tolgono tutte le sue
+  spunte; l'ultima riga aggiunge un utente nuovo con i suoi strumenti. In fondo, quanti utenti ha ogni strumento.
+- **Scheda utente**: un nome di accesso → strumenti spuntabili, quanti ne vede e in quali sezioni, se esiste in AD,
+  "Entra come …".
+- **Scheda strumento**: sezioni della pagina iniziale e utenti (elenco scritto).
+- **Storico**: ogni modifica con chi, quando, prima e dopo, e per gli utenti "aggiunti: … / tolti: …" (tabella
+  `modifiche_permessi` di `portale.sqlite`).
+- **Esporta / importa**: copia di sicurezza in .json; importare sostituisce tutto, dopo un controllo del file (va bene
+  anche un'esportazione della 0.10/0.11 con i gruppi: si sciolgono in utenti).
 
-Nella pagina:
-- **Prova utente**: un nome di accesso → i suoi gruppi del portale, gli strumenti che vede e **perché**, e se esiste
-  in AD. Sola lettura.
-- **Gruppi**: crea, rinomina (il nome cambia anche in reparti e strumenti), descrizione, membri, elimina. Un gruppo
-  usato si elimina solo confermando: viene tolto anche da reparti e strumenti.
-- **Reparti**: i gruppi di ogni reparto.
-- **Strumenti**: reparti, sezioni, gruppi e utenti di ogni strumento.
-- **Storico**: ogni modifica con chi, quando, prima e dopo (tabella `modifiche_permessi` di `portale.sqlite`).
-- **Esporta / importa**: copia di sicurezza in .json; importare sostituisce tutto, dopo un controllo del file.
+Controlli: un utente **nuovo** deve esistere nel dominio, altrimenti non si salva niente; se il controller di dominio
+non risponde si riprova più tardi. Utenti scritti anche come `SCOUT\Nome` o `nome@dominio`: si salvano come nome di
+accesso minuscolo. Le modifiche valgono subito. I moduli portano un codice legato alla sessione (un'altra pagina non
+può cambiare i permessi al posto dell'amministratore).
 
-Controlli: un utente **nuovo** (membro o abilitato) deve esistere nel dominio, altrimenti non si salva niente;
-se il controller di dominio non risponde si riprova più tardi. Utenti scritti anche come `SCOUT\Nome` o
-`nome@dominio`: si salvano come nome di accesso minuscolo. Le modifiche valgono subito. I moduli portano un codice
-legato alla sessione (un'altra pagina non può cambiare i permessi al posto dell'amministratore).
+**Dove stanno i dati**: `data\permessi.json` (versione 3: per ogni strumento `sezioni` e `utenti`; la pubblicazione
+non tocca `data\`). Al **primo avvio**, se il file non c'è, si riempie da `config.yaml` (`sezioni` e `utenti` degli
+strumenti) e lo storico lo annota; dopo, quelle voci non contano più. Un file della 0.10/0.11 (versione 2, con i
+gruppi) **si converte da solo** al primo avvio della 0.12.0: ognuno tiene esattamente gli strumenti che vedeva, il file
+vecchio resta accanto come `permessi.json.v2-<data>` e lo storico annota "convertiti". Un file rovinato si mette da
+parte (`permessi.json.scartato-<data>`) e si riparte da `config.yaml`. Restano validi da `config.yaml`: amministratori
+ed elenco dei reparti (id, nome).
 
-**Dove stanno i dati**: `data\permessi.json` (la pubblicazione non tocca `data\`). Al **primo avvio**, se il file non
-c'è, si riempie da `config.yaml` (`gruppi_iniziali`, `gruppi` dei reparti, reparti/sezioni/gruppi/utenti degli
-strumenti) e lo storico lo annota; dopo, quelle voci di `config.yaml` non contano più. Un file di versione precedente
-o rovinato si mette da parte (`permessi.json.scartato-<data>`) e si riparte da `config.yaml`. Restano validi da
-`config.yaml`: amministratori ed elenco dei reparti (id, nome).
+**Permessi in produzione dall'11/12/2026**: ogni strumento a chi ha la macro a menu nel censimento del 01/12/2026
+(`Varie/Macro_resoconto_per_postazione/Macro_Excel_e_utenti_2026-12-01.docx`), 23 persone. Eccezione voluta:
+Controllo capienza ai 9 membri del gruppo AD `Controllo_capienza_espositiva` (decisione del 01/12; la macro la usano
+in 5). La conversione dei gruppi della 0.10.0 aveva dato 38 permessi in più (un gruppo di reparto riceveva tutti gli
+strumenti del reparto, es. il profilo `logistica` anche le Liste di prelievo che usa solo `mmarangoni`): tolti
+l'11/12 dalla pagina Permessi su richiesta dell'utente (nello storico). `config.yaml` = stesso elenco.
 
-**Gruppi iniziali** (dalle macro in uso, catalogo del 01/12/2026; Ordini marca e Capienza ricopiati dai gruppi AD
-`Prodotto_Marca` e `Controllo_capienza_espositiva` l'11/12/2026, da lì non li seguono più):
-
-| Gruppo | Membri | Assegnato a |
-|---|---|---|
-| Ordini marca | cbolla, fnanetti, nvisani, ndelfrate, ordinimarca, rmosca, scostella | reparto Ordini marca |
-| Prodotto | arossetto, bbenini, czocca, frossetti, frnanetti, gpoluzzi, llavalle, mpoluzzi, mtosatto, tfabrizi | reparto Prodotto |
-| Distribuzione | cbolla, llavalle, nvisani, rmosca, scostella | reparto Distribuzione e spostamenti |
-| Logistica | mmarangoni, logistica | reparto Logistica |
-| Capienza espositiva | bbenini, cbolla, fnanetti, gpoluzzi, mpoluzzi, nvisani, rmosca, scostella, tfabrizi | Controllo capienza |
-
-Utenti abilitati per nome: `rmosca` → Prospetto saldi (solo lei, decisione dell'11/12/2026), `marca`, `marca2` →
-Etichette ubicazioni, `b2b` → Salva come .atecod, `egalassi` → PayPal e vendite e-commerce. Verificato con la prova
-utente sul PC di sviluppo l'11/12/2026.
+**Vedi come** (0.11.0, richiesta dell'11/12/2026): in alto a destra, accanto al proprio nome, l'amministratore sceglie
+un utente (elenco di chi compare nei permessi, o un login scritto a mano, che deve esistere in AD) e vede il portale
+come lui: pagina iniziale e accesso agli strumenti seguono i permessi di quell'utente, con una fascia gialla
+"Stai vedendo il portale come …" e il tasto "Torna a …". Menu Permessi e Registro restano all'amministratore. Se in
+quel momento usa uno strumento, il registro d'uso lo scrive a nome dell'amministratore con "[come …]" nel dettaglio.
+Dalla scheda utente c'è anche "Entra come …". Chi non è amministratore non può attivarlo (verificato anche con la
+sessione manomessa).
 
 Il **registro d'uso** (`/registro`, solo amministratori) dice chi ha usato quale strumento, su quale
 file, con che esito e in quanto tempo.
@@ -67,7 +69,7 @@ file, con che esito e in quanto tempo.
 | Strumento | Sostituisce | Reparti | Stato |
 |---|---|---|---|
 | Info articoli e foto | Info_Articoli_con_Foto (anche `_in_colonna`, Inserisci_Foto_in_colonna), Inserisci_Foto_sotto_Varianti, Separa_Blocchi_Articoli | Prodotto, Ordini marca | 0.1.1, da provare |
-| Controllo capienza espositiva | Controllo_capienza_espositiva_Ver3 | Visual e negozi (solo gruppo del portale Capienza espositiva) | 0.2.1, da provare |
+| Controllo capienza espositiva | Controllo_capienza_espositiva_Ver3 | Visual e negozi (9 utenti, ex gruppo AD Controllo_capienza_espositiva) | 0.2.1, da provare |
 | Sistemazione export PayPal | Paypal (Ester Galassi) | Amministrazione e e-commerce + utente `egalassi` | 0.3.0, da provare |
 | Sistemazione vendite e-commerce | VENDITEECOMMERCE (Ester Galassi) | Amministrazione e e-commerce + utente `egalassi` | 0.3.0, da provare |
 | Esporta foto da ordine | Esporta_foto_da_ordine | Ordini marca, Prodotto | 0.4.0, da provare con un file ordine vero |
@@ -406,7 +408,7 @@ cifre nel file di partenza: si segnala che vanno riscritte come testo.
 ## Test
 
 ```powershell
-python -m pytest -q             # veloci, dati finti (280 test; in tests/dati file salvati da Excel:
+python -m pytest -q             # veloci, dati finti (292 test; in tests/dati file salvati da Excel:
                                 # elenco_97.xls e oggetti_excel.xlsx con foto ritagliata, grafico, casella di testo)
 python -m pytest -q --db        # più le letture vere dal gestionale, sola lettura e leggere (9 test:
                                 # le viste pesanti di capienza e liste NON si eseguono, solo i metadati;

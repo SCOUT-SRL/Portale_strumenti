@@ -1,9 +1,11 @@
-"""Pagina /amministrazione: gruppi del portale, gruppi dei reparti, permessi degli strumenti, prova utente,
-esporta/importa (solo amministratori). I dati stanno in portale/archivio_permessi.py.
+"""Pagina /amministrazione (solo amministratori): dalla 0.12.0 niente gruppi, gli strumenti si assegnano agli
+utenti. Tre modi di vedere la stessa cosa: la griglia utenti x strumenti, la scheda di un utente (cosa vede, con
+"Entra come") e la scheda di uno strumento (sezioni della pagina iniziale e utenti). Più storico ed
+esporta/importa. I dati stanno in portale/archivio_permessi.py.
 
 I moduli portano un codice legato alla sessione: una pagina esterna non può cambiare i permessi al posto
-dell'amministratore collegato. Un utente nuovo (membro di un gruppo o abilitato a uno strumento) si controlla
-in AD in sola lettura: un login scritto male non si salva."""
+dell'amministratore collegato. Un utente nuovo si controlla in AD in sola lettura: un login scritto male non si
+salva."""
 
 from __future__ import annotations
 
@@ -41,16 +43,16 @@ def _solo_amministratori():
             abort(400)
 
 
-def _codice() -> str:
+def codice_csrf() -> str:
+    """Codice dei moduli di amministrazione (anche "Vedi come" in testata), legato alla sessione."""
     if "csrf_admin" not in session:
         session["csrf_admin"] = secrets.token_urlsafe(24)
     return session["csrf_admin"]
 
 
-def _utenti_controllati(testo: str, gia: list) -> list[str]:
-    """Utenti scritti dall'amministratore; quelli nuovi (non in `gia`) devono esistere in AD."""
-    utenti = utenti_validi(testo, _dominio())
-    noti = {u.lower() for u in gia or []}
+def _controlla_in_ad(utenti: list) -> None:
+    """Gli utenti non ancora citati nei permessi devono esistere in AD."""
+    noti = set(_p()["permessi"].utenti_noti())
     verifica = _p()["verifica_utente"]
     mancanti = []
     for u in utenti:
@@ -63,18 +65,24 @@ def _utenti_controllati(testo: str, gia: list) -> list[str]:
             raise ErrorePermessi(f"Non riesco a controllare in AD che {u} esista ({e}): riprovare più tardi.") from e
     if mancanti:
         raise ErrorePermessi("Utente inesistente nel dominio: " + ", ".join(mancanti) + ". Niente salvato.")
-    return utenti
 
 
-def _dopo(messaggio: str, ancora: str):
+def _un_utente(testo: str) -> str:
+    try:
+        return utenti_validi(testo, _dominio())[0]
+    except IndexError:
+        raise ErrorePermessi("Scrivere il nome di accesso dell'utente (es. rmosca).") from None
+
+
+def _dopo(messaggio: str, ancora: str, **args):
     flash(messaggio)
     _p()["ricarica_permessi"]()
-    return redirect(url_for(".pagina") + "#" + ancora)
+    return redirect(url_for(".pagina", **args) + "#" + ancora)
 
 
-def _errore(e: Exception, ancora: str):
+def _errore(e: Exception, ancora: str, **args):
     flash(str(e), "errore")
-    return redirect(url_for(".pagina") + "#" + ancora)
+    return redirect(url_for(".pagina", **args) + "#" + ancora)
 
 
 # ---------------------------------------------------------------- pagina
@@ -82,101 +90,134 @@ def _errore(e: Exception, ancora: str):
 @bp.get("/")
 def pagina():
     p = _p()
-    cfg = _archivio().configurazione()
     perm = p["permessi"]
+    cfg = _archivio().configurazione()
     nomi_rep = {r["id"]: r["nome"] for r in cfg["reparti"]}
-    gruppi = []
-    for nome, g in sorted(cfg["gruppi"].items(), key=lambda x: x[0].lower()):
-        gruppi.append(dict(nome=nome, descrizione=g.get("descrizione", ""), membri=g.get("membri") or [],
-                           usato=_archivio().dove_usato(nome)))
     strumenti = []
     for s in p["strumenti"]:
         r = cfg["strumenti"].get(s.id) or {}
-        strumenti.append(dict(id=s.id, nome=s.nome, reparti=r.get("reparti") or [], sezioni=r.get("sezioni") or [],
-                              gruppi=r.get("gruppi") or [], utenti=r.get("utenti") or [],
+        strumenti.append(dict(id=s.id, nome=s.nome, sezioni=r.get("sezioni") or [], utenti=r.get("utenti") or [],
                               nomi_sezioni=[nomi_rep.get(x, x) for x in r.get("sezioni") or []]))
-    return render_template("amministrazione.html", gruppi=gruppi, reparti=cfg["reparti"], strumenti=strumenti,
+    griglia = [dict(login=u, ha=set(perm.strumenti_di(u)), amministratore=perm.amministratore(u))
+               for u in perm.utenti_assegnati()]
+    # colonne della griglia raggruppate per reparto (la prima sezione dello strumento)
+    ordine = {r["id"]: i for i, r in enumerate(cfg["reparti"])}
+    colonne = sorted(strumenti, key=lambda s: ordine.get((s["sezioni"] or [""])[0], len(ordine)))
+    intestazioni = []
+    for s in colonne:
+        nome = (s["nomi_sezioni"] or ["Senza sezione"])[0]
+        if intestazioni and intestazioni[-1][0] == nome:
+            intestazioni[-1][1] += 1
+        else:
+            intestazioni.append([nome, 1])
+    return render_template("amministrazione.html", strumenti=strumenti, colonne=colonne, intestazioni=intestazioni,
+                           reparti=cfg["reparti"], griglia=griglia,
                            amministratori=sorted(cfg["amministratori"] or []), storia=p["registro"].modifiche(),
-                           csrf=_codice(), prova=_prova_utente(request.args.get("prova", "").strip(), perm))
+                           csrf=codice_csrf(), scheda=_scheda_utente(request.args.get("utente", "").strip(), perm))
 
 
-def _prova_utente(testo: str, perm):
-    """Gruppi del portale dell'utente e strumenti che vede, col motivo. Sola lettura."""
+def _scheda_utente(testo: str, perm):
+    """Strumenti dell'utente (modificabili) e cosa vede nella pagina iniziale."""
     if not testo:
         return None
     try:
-        login = utenti_validi(testo, _dominio())[0]
-    except (ErrorePermessi, IndexError) as e:
-        return dict(testo=testo, errore=str(e) or "Utente non valido.")
-    try:
-        esiste = _p()["verifica_utente"](login)
-    except OSError:
-        esiste = None
-    strumenti = [dict(nome=s.nome, motivi=perm.motivi(login, s.id)) for s in _p()["strumenti"]]
-    return dict(testo=testo, login=login, esiste=esiste, gruppi=perm.gruppi_di(login), strumenti=strumenti,
-                sezioni=[nome for nome, _ in perm.home(login)], vede=sum(1 for s in strumenti if s["motivi"]))
-
-
-# ---------------------------------------------------------------- gruppi
-
-@bp.post("/gruppi/nuovo")
-def nuovo_gruppo():
-    try:
-        membri = _utenti_controllati(request.form.get("membri", ""), [])
-        nome = _archivio().crea_gruppo(request.form.get("nome", ""), request.form.get("descrizione", ""), membri,
-                                       session["login"])
+        login = _un_utente(testo)
     except ErrorePermessi as e:
-        return _errore(e, "gruppi")
-    return _dopo(f"Gruppo {nome} creato.", "gruppi")
+        return dict(testo=testo, errore=str(e))
+    if login in perm.utenti_noti():
+        esiste = True
+    else:
+        try:
+            esiste = _p()["verifica_utente"](login)
+        except OSError:
+            esiste = None
+    return dict(testo=testo, login=login, esiste=esiste, amministratore=perm.amministratore(login),
+                ha=set(perm.strumenti_di(login)), sezioni=[nome for nome, _ in perm.home(login)],
+                vede=sum(1 for s in _p()["strumenti"] if perm.puo_usare(login, s.id)))
 
 
-@bp.post("/gruppi/salva")
-def salva_gruppo():
-    nome = request.form.get("nome", "")
-    gia = (_archivio().configurazione()["gruppi"].get(nome) or {}).get("membri") or []
+# ---------------------------------------------------------------- griglia e scheda utente
+
+@bp.post("/griglia")
+def salva_griglia():
+    """Righe della griglia (campo `righe`) con le spunte `p` = "utente|strumento"; più l'eventuale utente nuovo
+    con le sue spunte `nuovo`. Un utente senza spunte esce dalla griglia."""
     try:
-        membri = _utenti_controllati(request.form.get("membri", ""), gia)
-        cambi = _archivio().salva_gruppo(nome, request.form.get("nuovo_nome", nome), request.form.get("descrizione", ""),
-                                         membri, session["login"])
+        righe = utenti_validi(request.form.getlist("righe"), _dominio())
+        assegnazioni = {u: [] for u in righe}
+        for v in request.form.getlist("p"):
+            u, _, sid = v.partition("|")
+            if u in assegnazioni:
+                assegnazioni[u].append(sid)
+        testo_nuovo = request.form.get("nuovo_utente", "").strip()
+        if testo_nuovo:
+            nuovo = _un_utente(testo_nuovo)
+            ids = request.form.getlist("nuovo")
+            if not ids:
+                raise ErrorePermessi(f"Spuntare almeno uno strumento per {nuovo}.")
+            _controlla_in_ad([nuovo])
+            assegnazioni[nuovo] = sorted(set(assegnazioni.get(nuovo, [])) | set(ids))
+        cambiati = _archivio().salva_utenti(assegnazioni, session["login"])
     except ErrorePermessi as e:
-        return _errore(e, "gruppi")
-    return _dopo(("Gruppo salvato: " + ", ".join(cambi) + ".") if cambi else "Nessuna modifica.", "gruppi")
+        return _errore(e, "griglia")
+    return _dopo(("Salvato: " + ", ".join(cambiati) + ".") if cambiati else "Nessuna modifica.", "griglia")
 
 
-@bp.post("/gruppi/elimina")
-def elimina_gruppo():
-    nome = request.form.get("nome", "")
+@bp.post("/utente")
+def salva_utente():
     try:
-        usato = _archivio().elimina_gruppo(nome, session["login"], conferma=request.form.get("conferma") == "1")
+        login = _un_utente(request.form.get("utente", ""))
+        _controlla_in_ad([login])
+        cambiati = _archivio().salva_utenti({login: request.form.getlist("strumenti")}, session["login"])
     except ErrorePermessi as e:
-        return _errore(e, "gruppi")
-    return _dopo(f"Gruppo {nome} eliminato" + (f" (tolto anche da: {'; '.join(usato)})." if usato else "."), "gruppi")
+        return _errore(e, "utente", utente=request.form.get("utente", ""))
+    return _dopo("Strumenti salvati." if cambiati else "Nessuna modifica.", "utente", utente=login)
 
 
-# ---------------------------------------------------------------- reparti e strumenti
-
-@bp.post("/reparto/<id_reparto>")
-def salva_reparto(id_reparto):
-    try:
-        cambiato = _archivio().salva_reparto(id_reparto, request.form.getlist("gruppi"), session["login"])
-    except ErrorePermessi as e:
-        return _errore(e, f"r-{id_reparto}")
-    return _dopo("Gruppi del reparto salvati." if cambiato else "Nessuna modifica.", f"r-{id_reparto}")
-
+# ---------------------------------------------------------------- strumenti
 
 @bp.post("/strumento/<id_strumento>")
 def salva_strumento(id_strumento):
     if id_strumento not in {s.id for s in _p()["strumenti"]}:
         abort(404)
-    gia = (_archivio().configurazione()["strumenti"].get(id_strumento) or {}).get("utenti") or []
     try:
-        valori = dict(reparti=request.form.getlist("reparti"), sezioni=request.form.getlist("sezioni"),
-                      gruppi=request.form.getlist("gruppi"),
-                      utenti=_utenti_controllati(request.form.get("utenti", ""), gia))
-        cambi = _archivio().salva_strumento(id_strumento, valori, session["login"])
+        utenti = utenti_validi(request.form.get("utenti", ""), _dominio())
+        _controlla_in_ad(utenti)
+        cambi = _archivio().salva_strumento(id_strumento, request.form.getlist("sezioni"), utenti, session["login"])
     except ErrorePermessi as e:
         return _errore(e, f"s-{id_strumento}")
     return _dopo(("Salvato: " + ", ".join(cambi) + ".") if cambi else "Nessuna modifica.", f"s-{id_strumento}")
+
+
+# ---------------------------------------------------------------- vedi come un altro utente
+
+@bp.post("/vedi-come")
+def vedi_come():
+    """Da qui in poi pagina iniziale e strumenti seguono i permessi dell'utente scelto (solo lettura dei
+    permessi: registro d'uso e lavori restano dell'amministratore). Utente fuori dai permessi: deve esistere in AD."""
+    try:
+        login = _un_utente(request.form.get("utente", ""))
+    except ErrorePermessi as e:
+        return _errore(e, "utente")
+    if login == session.get("login"):
+        session.pop("vedi_come", None)
+        return redirect(url_for("home"))
+    if login not in _p()["permessi"].utenti_noti():
+        try:
+            esiste = _p()["verifica_utente"](login)
+        except OSError as e:
+            return _errore(ErrorePermessi(f"Non riesco a controllare in AD che {login} esista ({e})."), "utente")
+        if not esiste:
+            return _errore(ErrorePermessi(f"{login} non esiste nel dominio."), "utente")
+    session["vedi_come"] = login
+    return redirect(url_for("home"))
+
+
+@bp.post("/vedi-come/fine")
+def fine_vedi_come():
+    session.pop("vedi_come", None)
+    dove = request.form.get("torna", "")
+    return redirect(dove if dove.startswith("/") and not dove.startswith("//") else url_for("home"))
 
 
 # ---------------------------------------------------------------- copia di sicurezza
@@ -198,4 +239,4 @@ def importa():
         conti = _archivio().importa(f.read(), session["login"])
     except ErrorePermessi as e:
         return _errore(e, "copia")
-    return _dopo(f"Permessi importati: {conti['gruppi']} gruppi, {conti['strumenti']} strumenti.", "copia")
+    return _dopo(f"Permessi importati: {conti['utenti']} utenti, {conti['strumenti']} strumenti.", "copia")

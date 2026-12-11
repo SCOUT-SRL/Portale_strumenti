@@ -1,13 +1,11 @@
 """
 Reparti, strumenti e permessi
 =============================
-I gruppi sono **del portale** (decisione dell'11/12/2026), scollegati da Active Directory: si creano e si
-riempiono dalla pagina /amministrazione. Uno strumento si può usare se l'utente:
-- è tra gli amministratori (config.yaml: vedono tutto);
-- è in un gruppo del portale assegnato a uno dei `reparti` dello strumento;
-- è in un gruppo del portale assegnato allo strumento, o tra i suoi `utenti`.
-Lo strumento compare nella pagina iniziale nelle sue `sezioni` (reparti). Nomi di gruppi e utenti senza
-distinzione di maiuscole. I dati vengono da portale/archivio_permessi.py.
+Dalla 0.12.0 (decisione dell'11/12/2026) niente gruppi: ogni strumento ha l'elenco dei suoi **utenti**, gestito
+dalla pagina /amministrazione. Uno strumento si può usare se l'utente è tra i suoi utenti o è amministratore
+(config.yaml: vedono tutto). I reparti sono solo le sezioni della pagina iniziale: lo strumento compare nelle sue
+`sezioni`, e ognuno vede i reparti dove ha almeno uno strumento. Nomi di accesso senza distinzione di maiuscole.
+I dati vengono da portale/archivio_permessi.py.
 """
 
 from __future__ import annotations
@@ -25,51 +23,28 @@ class Strumento:
 
 class Permessi:
     def __init__(self, cfg: dict, strumenti: list):
-        """`cfg`: amministratori, gruppi {nome: {membri: [...]}}, reparti [{id, nome, gruppi}],
-        strumenti {id: {reparti, sezioni, gruppi, utenti}}."""
+        """`cfg`: amministratori, reparti [{id, nome}], strumenti {id: {sezioni, utenti}}."""
         self.amministratori = {u.lower() for u in cfg.get("amministratori") or []}
-        self.nomi_gruppi = {}
-        self._membri = {}
-        for nome, g in (cfg.get("gruppi") or {}).items():
-            self.nomi_gruppi[nome.lower()] = nome
-            self._membri[nome.lower()] = {m.lower() for m in (g or {}).get("membri") or []}
-        self.reparti = [dict(id=r["id"], nome=r["nome"], gruppi={g.lower() for g in r.get("gruppi") or []})
-                        for r in cfg.get("reparti") or []]
+        self.reparti = [dict(id=r["id"], nome=r["nome"]) for r in cfg.get("reparti") or []]
         self.strumenti = {s.id: s for s in strumenti}
         regole = cfg.get("strumenti") or {}
         self.regole = {}
         for s in strumenti:
             r = regole.get(s.id) or {}
-            reparti = list(r.get("reparti") or [])
-            self.regole[s.id] = dict(reparti=reparti, sezioni=list(r.get("sezioni") or reparti),
-                                     gruppi={g.lower() for g in r.get("gruppi") or []},
+            self.regole[s.id] = dict(sezioni=list(r.get("sezioni") or []),
                                      utenti={u.lower() for u in r.get("utenti") or []})
 
-    def gruppi_di(self, login: str) -> list[str]:
-        """Gruppi del portale di cui l'utente è membro (nomi come scritti)."""
-        login = (login or "").lower()
-        return sorted((self.nomi_gruppi[g] for g, m in self._membri.items() if login in m), key=str.lower)
+    def assegnato(self, login: str, id_strumento: str) -> bool:
+        """Lo strumento è assegnato all'utente (senza contare gli amministratori)."""
+        r = self.regole.get(id_strumento)
+        return bool(r) and (login or "").lower() in r["utenti"]
 
-    def motivi(self, login: str, id_strumento: str) -> list[str]:
-        """Perché l'utente può usare lo strumento (vuoto: non può). Usato anche dalla prova utente."""
-        if id_strumento not in self.regole:
-            return []
-        login = (login or "").lower()
-        if login in self.amministratori:
-            return ["amministratore"]
-        suoi = {g for g, m in self._membri.items() if login in m}
-        r = self.regole[id_strumento]
-        out = []
-        if login in r["utenti"]:
-            out.append("utente abilitato allo strumento")
-        out += [f"gruppo {self.nomi_gruppi[g]} dello strumento" for g in sorted(suoi & r["gruppi"])]
-        for rep in self.reparti:
-            if rep["id"] in r["reparti"]:
-                out += [f"reparto {rep['nome']} (gruppo {self.nomi_gruppi[g]})" for g in sorted(suoi & rep["gruppi"])]
-        return out
+    def strumenti_di(self, login: str) -> list[str]:
+        """Id degli strumenti assegnati all'utente, nell'ordine del portale."""
+        return [i for i in self.regole if self.assegnato(login, i)]
 
     def puo_usare(self, login: str, id_strumento: str) -> bool:
-        return bool(self.motivi(login, id_strumento))
+        return id_strumento in self.regole and (self.amministratore(login) or self.assegnato(login, id_strumento))
 
     def home(self, login: str) -> list:
         """[(reparto, [strumenti visibili])] nell'ordine della configurazione, senza reparti vuoti.
@@ -81,6 +56,28 @@ class Permessi:
             if visibili:
                 out.append((rep["nome"], visibili))
         return out
+
+    def elenco(self, login: str) -> list:
+        """Pagina iniziale (decisione dell'11/12/2026): un solo elenco alfabetico, ogni strumento una volta con i
+        nomi dei suoi reparti. [(strumento, [reparti])]."""
+        nomi = {r["id"]: r["nome"] for r in self.reparti}
+        visibili = [(self.strumenti[i], [nomi[x] for x in r["sezioni"] if x in nomi])
+                    for i, r in self.regole.items() if self.puo_usare(login, i)]
+        return sorted(visibili, key=lambda v: v[0].nome.casefold())
+
+    def utenti_noti(self) -> list[str]:
+        """Tutti gli utenti citati nei permessi (utenti degli strumenti e amministratori)."""
+        tutti = set(self.amministratori)
+        for r in self.regole.values():
+            tutti |= r["utenti"]
+        return sorted(tutti)
+
+    def utenti_assegnati(self) -> list[str]:
+        """Utenti con almeno uno strumento (righe della griglia), senza gli amministratori se non assegnati."""
+        tutti = set()
+        for r in self.regole.values():
+            tutti |= r["utenti"]
+        return sorted(tutti)
 
     def amministratore(self, login: str) -> bool:
         return (login or "").lower() in self.amministratori

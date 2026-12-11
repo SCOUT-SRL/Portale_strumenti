@@ -1,7 +1,7 @@
 """
 Portale strumenti
 =================
-Strumenti web al posto delle macro Excel, divisi per reparto e visibili in base ai gruppi AD.
+Strumenti web al posto delle macro Excel, divisi per reparto e visibili a chi li ha assegnati (pagina Permessi).
 Ogni strumento si registra con un Blueprint (portale/strumenti/) e una voce in STRUMENTI.
 """
 
@@ -20,7 +20,7 @@ from portale.permessi import Permessi, Strumento
 from portale.archivio_permessi import ArchivioPermessi
 from portale.registro import Registro
 
-VERSIONE = "0.10.0"
+VERSIONE = "0.12.1"
 
 STRUMENTI = [
     Strumento("info_articoli_foto", "Info articoli e foto",
@@ -111,8 +111,14 @@ def crea_app(cfg: dict, fonte, riconosci=None, verifica_utente=None, sorveglianz
 
     @app.context_processor
     def _comuni():
-        return dict(utente=session.get("login"), versione=VERSIONE,
-                    amministratore=app.extensions["portale"]["permessi"].amministratore(session.get("login")))
+        p = app.extensions["portale"]["permessi"]
+        admin = p.amministratore(session.get("login"))
+        extra = {}
+        if admin:                                            # "Vedi come" in alto a destra
+            from portale.amministrazione import codice_csrf
+            extra = dict(vedi_come=login_permessi() if session.get("vedi_come") else None,
+                         utenti_noti=p.utenti_noti(), csrf_admin=codice_csrf())
+        return dict(utente=session.get("login"), versione=VERSIONE, amministratore=admin, **extra)
 
     @app.get("/salute")
     def salute():
@@ -125,7 +131,7 @@ def crea_app(cfg: dict, fonte, riconosci=None, verifica_utente=None, sorveglianz
     @app.get("/")
     def home():
         p = app.extensions["portale"]["permessi"]
-        return render_template("home.html", reparti=p.home(session["login"]))
+        return render_template("home.html", strumenti=p.elenco(login_permessi()))
 
     @app.get("/registro")
     def registro():
@@ -135,8 +141,10 @@ def crea_app(cfg: dict, fonte, riconosci=None, verifica_utente=None, sorveglianz
 
     @app.errorhandler(403)
     def _vietato(_e):
-        return render_template("messaggio.html", titolo="Strumento non disponibile",
-                               testo="Questo strumento non è tra quelli abilitati per il tuo utente."), 403
+        chi = login_permessi()
+        testo = (f"Questo strumento non è tra quelli abilitati per {chi}." if chi != session.get("login")
+                 else "Questo strumento non è tra quelli abilitati per il tuo utente.")
+        return render_template("messaggio.html", titolo="Strumento non disponibile", testo=testo), 403
 
     @app.errorhandler(404)
     def _manca(_e):
@@ -251,9 +259,20 @@ def _registra_conversioni(app) -> None:
         scarica_testo="Scarica lo zip delle foto"))
 
 
+def login_permessi() -> str | None:
+    """Utente di cui valgono i permessi: quello simulato con "Vedi come" (solo se chi è collegato è
+    amministratore), altrimenti chi è collegato. Registro d'uso e lavori restano sempre a chi è collegato."""
+    from flask import current_app
+    reale = session.get("login")
+    come = session.get("vedi_come")
+    if come and current_app.extensions["portale"]["permessi"].amministratore(reale):
+        return come
+    return reale
+
+
 def puo_usare(id_strumento: str) -> None:
     """Da chiamare all'inizio di ogni pagina di uno strumento: 403 se l'utente non è abilitato."""
     from flask import current_app
     p = current_app.extensions["portale"]["permessi"]
-    if not p.puo_usare(session.get("login"), id_strumento):
+    if not p.puo_usare(login_permessi(), id_strumento):
         abort(403)
